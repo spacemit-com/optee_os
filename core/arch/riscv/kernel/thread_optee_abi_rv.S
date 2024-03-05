@@ -46,7 +46,7 @@ FUNC thread_std_abi_entry , :
 	/* Save return value */
 	mv	s0, a0
 
-	/* Mask all maskable exceptions before switching to temporary stack */
+	/* Disable all interrupts */
 	csrw	CSR_XIE, x0
 
 	/* Switch to temporary stack */

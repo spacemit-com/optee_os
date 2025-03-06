@@ -71,7 +71,7 @@ int sbi_mpxy_setup_shmem(unsigned int hartid)
 	mpxy->shmem_base.pa = virt_to_phys(shmem);
 
 	ret = sbi_ecall(SBI_EXT_MPXY, SBI_EXT_MPXY_SET_SHMEM,
-			SMALL_PAGE_SIZE, mpxy->shmem_base.pa, 0, 0);
+			mpxy->shmem_base.pa, 0, 0, 0, 0, 0);
 
 	if (ret.error) {
 		EMSG("Setup MPXY shared memory for hart%d error %ld",

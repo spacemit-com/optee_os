@@ -472,12 +472,21 @@ ecall_from_user:
 	addi	t0, sp, THREAD_SCALL_REGS_SIZE
 	store_xregs a0, THREAD_CTX_KERN_SP, REG_T0
 
+	/*
+	 * Restore XSTATUS before XEPC
+	 *
+	 * Restore XEPC after XSTATUS risks interrupt-induced XEPC overwrite.
+	 * For example, in multi-session TA scenarios (e.g. CA->TA1 -> TA2),
+	 * XRET from TA2 will set XSTATUS.XIE to XSTATUS.XPIE by hardware,
+	 * which may globally enable interrupts.
+	 * Therefore restore XSTATUS BEFORE XEPC to avoid the loss of XEPC,
+	 * since RISC-V ISA mandates automatic SIE clearing upon trap entry.
+	 */
+	load_xregs sp, THREAD_SCALL_REG_STATUS, REG_T0
+	csrw	CSR_XSTATUS, t0
 	/* Restore XEPC */
 	load_xregs sp, THREAD_SCALL_REG_EPC, REG_T0
 	csrw	CSR_XEPC, t0
-	/* Restore XSTATUS */
-	load_xregs sp, THREAD_SCALL_REG_STATUS, REG_T0
-	csrw	CSR_XSTATUS, t0
 	/* Restore XIE */
 	load_xregs sp, THREAD_SCALL_REG_IE, REG_T0
 	csrw	CSR_XIE, t0

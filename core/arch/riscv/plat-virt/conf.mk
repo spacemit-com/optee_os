@@ -23,7 +23,7 @@ $(call force,CFG_CORE_SANITIZE_KADDRESS,n)
 
 # Hart-related flags
 CFG_TEE_CORE_NB_CORE ?= 1
-CFG_NUM_THREADS ?= 1
+CFG_NUM_THREADS ?= 8
 $(call force,CFG_BOOT_SYNC_CPU,n)
 
 $(call force,CFG_RISCV_M_MODE,n)
@@ -36,8 +36,12 @@ CFG_RISCV_MTIME_RATE ?= 10000000
 CFG_RISCV_SBI ?= y
 CFG_RISCV_WITH_M_MODE_SM ?= y
 
+CFG_TEE_CORE_LOG_LEVEL ?= 4
+
 # TA-related flags
 supported-ta-targets = ta_rv64
+CFG_TEE_TA_LOG_LEVEL ?= 4
+CFG_IN_TREE_EARLY_TAS += trusted_keys/f04a0fe7-1f5d-4b9b-abf7-619b85b4ce8c
 
 # Memory layout flags
 CFG_TDDRAM_START ?= 0xF1000000

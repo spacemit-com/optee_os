@@ -1022,6 +1022,37 @@
 #endif /* SSE2 */
 #endif /* MSVC */
 
+#if defined(__riscv_xlen) && __riscv_xlen == 64
+#define MULADDC_X1_INIT             \
+    do { uintptr_t muladdc_d = (uintptr_t) d, muladdc_s = (uintptr_t) s; asm(
+
+#define MULADDC_X1_CORE             \
+        "ld t0, %a2      \n\t"   \
+        "add %2, %2, 8    \n\t"   \
+        "ld t1, %a1      \n\t"   \
+        "mul t2, t0, %4     \n\t"   \
+        "mulhu t3, t0, %4   \n\t"   \
+        "add t1, t1, t2     \n\t"   \
+        "sltu t4, t1, t2    \n\t"   \
+        "add t3, t3, t4     \n\t"   \
+        "add t1, t1, %0     \n\t"   \
+        "sltu t5, t1, %0    \n\t"   \
+        "add %0, t3, t5     \n\t"   \
+        "sd t1, %a1      \n\t"   \
+        "add %1, %1, 8    \n\t"
+
+#define MULADDC_X1_STOP                                                 \
+         : "+r" (c),                                                    \
+           "+r" (muladdc_d),                                            \
+           "+r" (muladdc_s),                                            \
+           "+m" (*(uint64_t (*)[16]) d)                                 \
+         : "r" (b), "m" (*(const uint64_t (*)[16]) s)                   \
+         : "t0", "t1", "t2", "t3", "t4", "t5"                           \
+    ); d = (mbedtls_mpi_uint *)muladdc_d; s = (mbedtls_mpi_uint *)muladdc_s; } while (0);
+
+
+#endif /* RISC-V 64 */
+
 #endif /* MBEDTLS_HAVE_ASM */
 
 #if !defined(MULADDC_X1_CORE)

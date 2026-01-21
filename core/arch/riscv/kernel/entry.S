@@ -51,12 +51,12 @@
 
 .macro cpu_is_ready
 #ifdef CFG_BOOT_SYNC_CPU
-	csrr	t0, CSR_XSCRATCH
+	lw	t0, THREAD_CORE_LOCAL_HART_ID(tp)
 	la	t1, sem_cpu_sync
 	slli	t0, t0, 2
 	add	t1, t1, t0
 	li	t2, SEM_CPU_READY
-	sw	t2, 0(t1)
+	amoswap.w       x0, t2, 0(t1)
 	fence
 #endif
 .endm
@@ -95,7 +95,7 @@
 	li	t2, SEM_CPU_READY
 1:
 	fence	w, w
-	lw	t1, 0(t0)
+	amoadd.w	t1, x0, 0(t0)
 	bne	t1, t2, 1b
 #endif
 .endm
@@ -111,8 +111,8 @@
 	addi	t0, t0, 4
 2:
 	fence
-	lw	t1, 0(t0)
-	bne	t1, t2, 2b
+	amoadd.w	t3, x0, 0(t0)
+	bne	t3, t2, 2b
 	j	1b
 3:
 #endif
@@ -256,9 +256,8 @@ UNWIND(	.cantunwind)
 	set_sp
 	set_tp
 	set_satp
-	cpu_is_ready
-
 	jal	boot_init_secondary
+	cpu_is_ready
 #ifdef CFG_RISCV_WITH_M_MODE_SM
 	/* Return to untrusted domain */
 	li	a0, TEEABI_OPTEED_RETURN_ON_DONE

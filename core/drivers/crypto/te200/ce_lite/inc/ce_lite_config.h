@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (C) 2026 SpacemiT Tech. Co., Ltd.
+ */
+
+#ifndef CE_LITE_CONFIG_H
+#define CE_LITE_CONFIG_H
+
+#include <config.h>
+
+/*
+ * Base port configuration: keep all algorithm engines disabled until their
+ * OP-TEE drvcrypt backends are added by the algorithm-specific plans.
+ */
+#if defined(CFG_TE200_HASH_DRV)
+#define CE_LITE_HASH
+#endif
+
+#if defined(CFG_TE200_CIPHER_DRV)
+#define CE_LITE_CIPHER
+#endif
+
+#if defined(CFG_TE200_RSA_DRV) || defined(CFG_TE200_SM2_DRV)
+#define CE_LITE_BN
+#endif
+
+#if defined(CFG_TE200_RNG_DRV)
+#define CE_LITE_TRNG
+#endif
+
+#if defined(CFG_TE200_USE_DUMMY_OTP)
+#define CE_LITE_OTP_DUMMY
+#endif
+
+#if defined(CFG_TE200_USE_DUMMY_TRNG)
+#define ASR_DUMMY_TRNG
+#endif
+
+#endif /* CE_LITE_CONFIG_H */

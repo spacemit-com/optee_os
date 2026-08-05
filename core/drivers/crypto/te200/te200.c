@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: BSD-2-Clause
+/*
+ * Copyright (C) 2026 SpacemiT Tech. Co., Ltd.
+ */
+
+#include <config.h>
+#include <initcall.h>
+#include <io.h>
+#include <kernel/cache_helpers.h>
+#include <kernel/mutex.h>
+#include <mm/core_memprot.h>
+#include <mm/core_mmu.h>
+#include <platform_config.h>
+#include <tee/cache.h>
+#include <trace.h>
+#include <util.h>
+
+#include "ce_lite/src/ce_common.h"
+#include "te200.h"
+#include "te200_pal.h"
+#include "te200_regs.h"
+
+static struct mutex te200_mu = MUTEX_INITIALIZER;
+static vaddr_t te200_base;
+static bool te200_initialized;
+
+static TEE_Result te200_map(void)
+{
+	void *va = NULL;
+
+	if (te200_base)
+		return TEE_SUCCESS;
+
+	va = phys_to_virt(TE200_BASE, MEM_AREA_IO_SEC, TE200_SIZE);
+	if (!va)
+		va = core_mmu_add_mapping(MEM_AREA_IO_SEC, TE200_BASE,
+					  TE200_SIZE);
+	if (!va)
+		return TEE_ERROR_GENERIC;
+
+	te200_base = (vaddr_t)va;
+	te200_set_ce_base(te200_base);
+	return TEE_SUCCESS;
+}
+
+static uint32_t te200_top_read(uint32_t ofs)
+{
+	return io_read32(te200_base + ofs);
+}
+
+/* CFG_TE200_HOST_ID expands to an integer literal (0 or 1). */
+static uint32_t te200_host_num(uint32_t cfg1, uint32_t shift, uint32_t mask)
+{
+	return (cfg1 & mask) >> shift;
+}
+
+static void te200_log_cfg(uint32_t cfg1)
+{
+	uint32_t v = cfg1;
+
+	IMSG("TE200 cfg: otp_exist=%u otp_init=%u otp_words=%u "
+	     "trng_src=%u hosts: rn=%u aca=%u hash=%u sca=%u",
+	     (v >> TE200_TOP_STAT_CFG1_OTP_EXIST_SHIFT) &
+	     TE200_TOP_STAT_CFG1_OTP_EXIST_MASK,
+	     (v >> TE200_TOP_STAT_CFG1_OTP_INIT_VALUE_SHIFT) &
+	     TE200_TOP_STAT_CFG1_OTP_INIT_VALUE_MASK,
+	     (v >> TE200_TOP_STAT_CFG1_OTP_TEST_WORD_SIZE_SHIFT) &
+	     TE200_TOP_STAT_CFG1_OTP_TEST_WORD_SIZE_MASK,
+	     (v >> TE200_TOP_STAT_CFG1_TRNG_INTER_SRC_EXIST_SHIFT) &
+	     TE200_TOP_STAT_CFG1_TRNG_INTER_SRC_EXIST_MASK,
+	     (v >> TE200_TOP_STAT_CFG1_RN_POOL_HOST_NUM_SHIFT) &
+	     TE200_TOP_STAT_CFG1_RN_POOL_HOST_NUM_MASK,
+	     (v >> TE200_TOP_STAT_CFG1_ACA_HOST_NUM_SHIFT) &
+	     TE200_TOP_STAT_CFG1_ACA_HOST_NUM_MASK,
+	     (v >> TE200_TOP_STAT_CFG1_HASH_HOST_NUM_SHIFT) &
+	     TE200_TOP_STAT_CFG1_HASH_HOST_NUM_MASK,
+	     (v >> TE200_TOP_STAT_CFG1_SCA_HOST_NUM_SHIFT) &
+	     TE200_TOP_STAT_CFG1_SCA_HOST_NUM_MASK);
+}
+
+static TEE_Result te200_validate_host(uint32_t cfg1)
+{
+	uint32_t host = CFG_TE200_HOST_ID;
+	uint32_t required = host + 1;
+	uint32_t aca_hosts = 0;
+	uint32_t sca_hosts = 0;
+	uint32_t hash_hosts = 0;
+	uint32_t rn_pool_hosts = 0;
+
+	aca_hosts = te200_host_num(cfg1, TE200_TOP_STAT_CFG1_ACA_HOST_NUM_SHIFT,
+				       TE200_TOP_STAT_CFG1_ACA_HOST_NUM_MASK);
+	sca_hosts = te200_host_num(cfg1, TE200_TOP_STAT_CFG1_SCA_HOST_NUM_SHIFT,
+				       TE200_TOP_STAT_CFG1_SCA_HOST_NUM_MASK);
+	hash_hosts = te200_host_num(cfg1, TE200_TOP_STAT_CFG1_HASH_HOST_NUM_SHIFT,
+					 TE200_TOP_STAT_CFG1_HASH_HOST_NUM_MASK);
+	rn_pool_hosts = te200_host_num(cfg1,
+					 TE200_TOP_STAT_CFG1_RN_POOL_HOST_NUM_SHIFT,
+					 TE200_TOP_STAT_CFG1_RN_POOL_HOST_NUM_MASK);
+
+	if (required > aca_hosts || required > sca_hosts || required > hash_hosts) {
+		EMSG("TE200 host%u unavailable: cfg1=0x%08x", host, cfg1);
+		return TEE_ERROR_GENERIC;
+	}
+
+	if (!IS_ENABLED(CFG_TE200_USE_DUMMY_TRNG) && required > rn_pool_hosts) {
+		EMSG("TE200 host%u unavailable for RN pool: cfg1=0x%08x",
+		     host, cfg1);
+		return TEE_ERROR_GENERIC;
+	}
+
+	return TEE_SUCCESS;
+}
+
+TEE_Result te200_probe_readonly(void)
+{
+	TEE_Result res = TEE_SUCCESS;
+	__maybe_unused uint32_t version = 0;
+	uint32_t cfg1 = 0;
+	__maybe_unused uint32_t clock_ctl = 0;
+	__maybe_unused uint32_t reset_ctl = 0;
+
+	res = te200_map();
+	if (res)
+		return res;
+
+	version = te200_top_read(TE200_TOP_STAT_VER);
+	cfg1 = te200_top_read(TE200_TOP_STAT_CFG1);
+	clock_ctl = te200_top_read(TE200_TOP_CTL_CLOCK_CTL);
+	reset_ctl = te200_top_read(TE200_TOP_CTL_RESET_CTL);
+
+	res = te200_validate_host(cfg1);
+	if (res)
+		return res;
+
+	DMSG("TE200 version=0x%08x cfg1=0x%08x clock=0x%08x reset=0x%08x",
+	     version, cfg1, clock_ctl, reset_ctl);
+	te200_log_cfg(cfg1);
+	return TEE_SUCCESS;
+}
+
+TEE_Result te200_init_once(void)
+{
+	TEE_Result res = TEE_SUCCESS;
+	int32_t ce_res = 0;
+
+	mutex_lock(&te200_mu);
+	if (te200_initialized)
+		goto out;
+
+	res = te200_probe_readonly();
+	if (res)
+		goto out;
+
+	ce_res = ce_drv_init();
+	res = te200_ce_to_tee_result(ce_res);
+	if (res)
+		goto out;
+
+	te200_initialized = true;
+	IMSG("TE200 base initialized");
+
+out:
+	mutex_unlock(&te200_mu);
+	return res;
+}
+
+TEE_Result te200_ce_to_tee_result(int32_t ce_ret)
+{
+	if (!ce_ret)
+		return TEE_SUCCESS;
+
+	if ((uint32_t)ce_ret >= 0xffff0000)
+		return (TEE_Result)ce_ret;
+
+	return TEE_ERROR_GENERIC;
+}
+
+static TEE_Result te200_smoke_init(void)
+{
+	TEE_Result res = te200_init_once();
+
+	if (res)
+		EMSG("TE200 base init failed: 0x%08x", res);
+	else
+		IMSG("TE200 base available");
+
+	/* All sub-drivers registered: mark registered only now so a failure
+	 * above is not masked and te200_probe() can retry on a later boot. */
+	te200_registered = true;
+	return res;
+}
+driver_init_late(te200_smoke_init);
+
+TEE_Result te200_va2pa_contig(const void *va, size_t len, paddr_t *pa)
+{
+	vaddr_t begin = (vaddr_t)va;
+	vaddr_t end = 0;
+	vaddr_t cur = 0;
+	paddr_t first_pa = 0;
+	paddr_t prev_pa = 0;
+	size_t page_size = SMALL_PAGE_SIZE;
+
+	if (!va || !pa)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	first_pa = virt_to_phys((void *)begin);
+	if (!first_pa)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	*pa = first_pa;
+	if (!len)
+		return TEE_SUCCESS;
+
+	if (ADD_OVERFLOW(begin, len - 1, &end))
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	if (ROUNDUP2_OVERFLOW(begin, page_size, &cur))
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (cur == begin && ADD_OVERFLOW(cur, page_size, &cur))
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	while (cur <= end) {
+		paddr_t cur_pa = virt_to_phys((void *)cur);
+
+		if (ADD_OVERFLOW(first_pa, cur - begin, &prev_pa))
+			return TEE_ERROR_BAD_PARAMETERS;
+		if (!cur_pa || cur_pa != prev_pa)
+			return TEE_ERROR_BAD_PARAMETERS;
+
+		if (ADD_OVERFLOW(cur, page_size, &cur))
+			return TEE_ERROR_BAD_PARAMETERS;
+	}
+
+	return TEE_SUCCESS;
+}
+
+TEE_Result te200_cache_clean(const void *buf, size_t len)
+{
+	if (!len)
+		return TEE_SUCCESS;
+	if (!buf)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	return cache_operation(TEE_CACHECLEAN, (void *)buf, len);
+}
+
+TEE_Result te200_cache_invalidate(void *buf, size_t len)
+{
+	if (!len)
+		return TEE_SUCCESS;
+	if (!buf)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	return cache_operation(TEE_CACHEINVALIDATE, buf, len);
+}
+
+TEE_Result te200_cache_clean_invalidate(void *buf, size_t len)
+{
+	if (!len)
+		return TEE_SUCCESS;
+	if (!buf)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	return cache_operation(TEE_CACHEFLUSH, buf, len);
+}
+
+void te200_lock(void)
+{
+	mutex_lock(&te200_mu);
+}
+
+void te200_unlock(void)
+{
+	mutex_unlock(&te200_mu);
+}

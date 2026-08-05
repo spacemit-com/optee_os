@@ -34,6 +34,20 @@
 #define SEC_RTC_BASE		0xf0615000
 #define RTC_SIZE		0x1000
 
+/* TE200 crypto engine */
+#define TE200_BASE			0xf0718000
+#define TE200_SIZE			0x4000
+
+/* PMUMAIN */
+#define PMUMAIN_BASE			0xd4050000
+#define PMUMAIN_SIZE			0x3000
+#define PMUMAIN_ACGR			(PMUMAIN_BASE + 0x1024)
+
+/* PMUAP */
+#define PMUAP_BASE			0xd4282000
+#define PMUAP_SIZE			0x1000
+#define PMU_AES_CLK_RES_CTRL		(PMUAP_BASE + 0x868)
+
 #define UART_RBR_OFFSET		0x0
 #define UART_DLL_OFFSET		0x0
 #define UART_DLM_OFFSET		0x4

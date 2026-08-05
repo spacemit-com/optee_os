@@ -51,6 +51,12 @@ static const struct k3_ccu_update gpio_updates[] = {
 	  .mask = BIT(0) | BIT(1) | BIT(2) },
 };
 
+static const struct k3_ccu_update te200_updates[] = {
+	{ .reg = PMUMAIN_ACGR, .val = BIT(5), .mask = BIT(5) },
+	{ .reg = PMU_AES_CLK_RES_CTRL, .val = 0x1cff003f,
+	  .mask = GENMASK_32(31, 0) },
+};
+
 static const struct k3_ccu_resource k3_ccu_resources[K3_CLK_COUNT] = {
 	[K3_CLK_SEC_UART1] = {
 		.updates = sec_uart1_updates,
@@ -67,6 +73,10 @@ static const struct k3_ccu_resource k3_ccu_resources[K3_CLK_COUNT] = {
 	[K3_CLK_GPIO] = {
 		.updates = gpio_updates,
 		.num_updates = ARRAY_SIZE(gpio_updates),
+	},
+	[K3_CLK_TE200] = {
+		.updates = te200_updates,
+		.num_updates = ARRAY_SIZE(te200_updates),
 	},
 };
 

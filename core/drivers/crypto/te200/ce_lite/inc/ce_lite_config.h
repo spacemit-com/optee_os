@@ -12,8 +12,24 @@
  * Base port configuration: keep all algorithm engines disabled until their
  * OP-TEE drvcrypt backends are added by the algorithm-specific plans.
  */
-#if defined(CFG_TE200_HASH_DRV)
+#if defined(CFG_TE200_HASH_DRV) && defined(CFG_TE200_HAS_HASH)
 #define CE_LITE_HASH
+#endif
+
+#if defined(CFG_TE200_HASH_SHA1)
+#define CE_LITE_SHA1
+#endif
+
+#if defined(CFG_TE200_HASH_SHA224)
+#define CE_LITE_SHA224
+#endif
+
+#if defined(CFG_TE200_HASH_SHA256)
+#define CE_LITE_SHA256
+#endif
+
+#if defined(CFG_TE200_HASH_SM3)
+#define CE_LITE_SM3
 #endif
 
 #if defined(CFG_TE200_CIPHER_DRV)
@@ -24,7 +40,7 @@
 #define CE_LITE_BN
 #endif
 
-#if defined(CFG_TE200_RNG_DRV)
+#if defined(CFG_TE200_RNG_DRV) && defined(CFG_TE200_HAS_TRNG)
 #define CE_LITE_TRNG
 #endif
 

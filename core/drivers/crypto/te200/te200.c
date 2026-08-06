@@ -11,18 +11,27 @@
 #include <mm/core_memprot.h>
 #include <mm/core_mmu.h>
 #include <platform_config.h>
-#include <tee/cache.h>
 #include <trace.h>
 #include <util.h>
 
 #include "ce_lite/src/ce_common.h"
+#if defined(CFG_TE200_HASH_DRV)
+#include "ce_lite/src/ce_hash.h"
+#endif
 #include "te200.h"
 #include "te200_pal.h"
 #include "te200_regs.h"
 
+/*
+ * te200_mu protects short public/common TE200 MMIO sequences only. Do not
+ * expand it into an algorithm context lifetime lock. Engines with live state
+ * across init/update/final, such as HASH, must use their own owner state.
+ */
 static struct mutex te200_mu = MUTEX_INITIALIZER;
+static struct mutex te200_hash_owner_mu = MUTEX_INITIALIZER;
 static vaddr_t te200_base;
 static bool te200_initialized;
+static bool te200_registered;
 
 static TEE_Result te200_map(void)
 {
@@ -141,7 +150,6 @@ TEE_Result te200_probe_readonly(void)
 TEE_Result te200_init_once(void)
 {
 	TEE_Result res = TEE_SUCCESS;
-	int32_t ce_res = 0;
 
 	mutex_lock(&te200_mu);
 	if (te200_initialized)
@@ -151,10 +159,18 @@ TEE_Result te200_init_once(void)
 	if (res)
 		goto out;
 
-	ce_res = ce_drv_init();
-	res = te200_ce_to_tee_result(ce_res);
+	res = ce_drv_init();
 	if (res)
 		goto out;
+
+#if defined(CFG_TE200_HASH_DRV)
+	res = hash_engine_init();
+	if (res) {
+		EMSG("TE200 HASH engine init failed: 0x%08x", res);
+		goto out;
+	}
+	IMSG("TE200 HASH engine initialized");
+#endif
 
 	te200_initialized = true;
 	IMSG("TE200 base initialized");
@@ -164,32 +180,38 @@ out:
 	return res;
 }
 
-TEE_Result te200_ce_to_tee_result(int32_t ce_ret)
+TEE_Result te200_probe(void)
 {
-	if (!ce_ret)
-		return TEE_SUCCESS;
+	TEE_Result res = TEE_SUCCESS;
 
-	if ((uint32_t)ce_ret >= 0xffff0000)
-		return (TEE_Result)ce_ret;
-
-	return TEE_ERROR_GENERIC;
-}
-
-static TEE_Result te200_smoke_init(void)
-{
-	TEE_Result res = te200_init_once();
-
-	if (res)
+	res = te200_init_once();
+	if (res) {
 		EMSG("TE200 base init failed: 0x%08x", res);
-	else
-		IMSG("TE200 base available");
+		return res;
+	}
+
+	mutex_lock(&te200_mu);
+	if (te200_registered) {
+		mutex_unlock(&te200_mu);
+		return TEE_SUCCESS;
+	}
+	te200_registered = true;
+	mutex_unlock(&te200_mu);
+
+	IMSG("TE200 base available");
+
+#if defined(CFG_TE200_HASH_DRV)
+	res = te200_hash_register();
+	if (res)
+		return res;
+#endif
 
 	/* All sub-drivers registered: mark registered only now so a failure
 	 * above is not masked and te200_probe() can retry on a later boot. */
 	te200_registered = true;
 	return res;
 }
-driver_init_late(te200_smoke_init);
+driver_init_late(te200_probe);
 
 TEE_Result te200_va2pa_contig(const void *va, size_t len, paddr_t *pa)
 {
@@ -241,7 +263,8 @@ TEE_Result te200_cache_clean(const void *buf, size_t len)
 	if (!buf)
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	return cache_operation(TEE_CACHECLEAN, (void *)buf, len);
+	dcache_clean_range((void *)buf, len);
+	return TEE_SUCCESS;
 }
 
 TEE_Result te200_cache_invalidate(void *buf, size_t len)
@@ -251,7 +274,8 @@ TEE_Result te200_cache_invalidate(void *buf, size_t len)
 	if (!buf)
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	return cache_operation(TEE_CACHEINVALIDATE, buf, len);
+	dcache_inv_range(buf, len);
+	return TEE_SUCCESS;
 }
 
 TEE_Result te200_cache_clean_invalidate(void *buf, size_t len)
@@ -261,7 +285,8 @@ TEE_Result te200_cache_clean_invalidate(void *buf, size_t len)
 	if (!buf)
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	return cache_operation(TEE_CACHEFLUSH, buf, len);
+	dcache_cleaninv_range(buf, len);
+	return TEE_SUCCESS;
 }
 
 void te200_lock(void)
@@ -272,4 +297,14 @@ void te200_lock(void)
 void te200_unlock(void)
 {
 	mutex_unlock(&te200_mu);
+}
+
+bool te200_hash_owner_trylock(void)
+{
+	return mutex_trylock(&te200_hash_owner_mu);
+}
+
+void te200_hash_owner_unlock(void)
+{
+	mutex_unlock(&te200_hash_owner_mu);
 }

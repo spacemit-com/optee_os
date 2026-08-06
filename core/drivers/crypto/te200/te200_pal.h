@@ -14,6 +14,7 @@
 void *pal_memset(void *s, int c, size_t n);
 void *pal_memcpy(void *dest, const void *src, size_t n);
 void *pal_malloc(size_t size);
+void *pal_calloc(size_t nmemb, size_t size);
 void pal_free(void *ptr);
 void pal_udelay(uint32_t us);
 void pal_mdelay(uint32_t ms);
@@ -30,5 +31,4 @@ void te200_set_ce_base(uintptr_t base);
  * TEE_Result error returns, never through PAL_ASSERT.
  */
 #define PAL_ASSERT(cond)	assert(cond)
-
 #endif /* TE200_PAL_H */

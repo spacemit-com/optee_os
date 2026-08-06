@@ -27,6 +27,11 @@ void *pal_malloc(size_t size)
 	return malloc(size);
 }
 
+void *pal_calloc(size_t nmemb, size_t size)
+{
+	return calloc(nmemb, size);
+}
+
 void pal_free(void *ptr)
 {
 	free(ptr);

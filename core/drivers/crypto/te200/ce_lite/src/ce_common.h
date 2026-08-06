@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "ce_lite_config.h"
+#include "ce_lite_common.h"
 #include "ce_config.h"
 #include "te200_pal.h"
 #include "te200_regs.h"
@@ -25,7 +26,41 @@ extern ce_hw_cfg_t ce_hw_cfg;
 #define IO_READ32(ofs)		te200_io_read32(ofs)
 #define IO_WRITE32(ofs, val)	te200_io_write32((ofs), (val))
 
-int32_t ce_drv_init(void);
-void ce_drv_exit(void);
+#define TOP_CTL_CLOCK_CTL	TE200_TOP_CTL_CLOCK_CTL
+#define TOP_CTL_RESET_CTL	TE200_TOP_CTL_RESET_CTL
+
+#define TOP_CTL_CLOCK_CTL_HASH_CLK_EN_SHIFT	U(0)
+#define TOP_CTL_RESET_CTL_HASH_SRESET_SHIFT	U(0)
+
+#define HASH_OFS		TE200_HASH_OFS(CE_CFG_HOST_ID)
+
+#ifndef OSAL_CACHE_LINE_SIZE
+#define OSAL_CACHE_LINE_SIZE	64U
+#endif
+
+#ifndef CE_ARRAY_SIZE
+#define CE_ARRAY_SIZE(a)	(sizeof(a) / sizeof((a)[0]))
+#endif
+
+/*
+ * Single-evaluation aliases that compare in a common type: both operands are
+ * coerced to the first argument's type so MIN/MAX do not warn on mixed
+ * signedness (e.g. CE_MIN(uint32_t, 0x40)). Call sites use small non-negative
+ * values, so coercing the second operand is lossless there.
+ */
+#define CE_MIN(a, b) \
+	__extension__({ __typeof__(a) _a = (a); __typeof__(a) _b = (b); \
+			_a < _b ? _a : _b; })
+#define CE_ROUND_UP(x, a)	ROUNDUP2(x, a)
+#define CE_ROUND_DOWN(x, a)	ROUNDDOWN2(x, a)
+#define CE_IS_ALIGNED(x, a)	IS_ALIGNED(x, a)
+
+#ifndef __ce_dma_aligned
+#define __ce_dma_aligned	__attribute__((aligned(OSAL_CACHE_LINE_SIZE)))
+#endif
+
+#define GET_BITS(v, s, w)	(((v) >> (s)) & GENMASK_32((w) - 1, 0))
+#define FIELD_GET(val, rn, fn)	GET_BITS((val), rn ## _ ## fn ## _SHIFT, \
+					 rn ## _ ## fn ## _WIDTH)
 
 #endif /* CE_COMMON_H */

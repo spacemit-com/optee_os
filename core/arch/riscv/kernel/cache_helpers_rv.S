@@ -5,30 +5,73 @@
 
 #include <asm.S>
 #include <riscv.h>
+#include <config.h>
 
 /*
- * On the below data cache management, we rely on FENCE instruction.
- * The FENCE instruction is used to order device I/O and memory accesses
- * as viewed by other RISC-V harts and external devices or coprocessors.
- * "fence" below is a pseudo-instruction of "fence iorw, iorw" which
- * performs Fence on all memory and I/O.
+ * Range-based cache maintenance uses:
+ *   fence -> cbo.* loop -> fence
+ * Fence is the ordering primitive. CBO performs the actual maintenance.
  */
+
+#if defined(CFG_RISCV_ISA_ZICBOM)
+#if defined(CFG_RISCV_CBOM_BLOCK_SIZE)
+#define CBOM_BLOCK_SIZE		CFG_RISCV_CBOM_BLOCK_SIZE
+#else
+#define CBOM_BLOCK_SIZE		(1 << CFG_MAX_CACHE_LINE_SHIFT)
+#endif
+#if (CBOM_BLOCK_SIZE == 0) || (CBOM_BLOCK_SIZE & (CBOM_BLOCK_SIZE - 1))
+#error CBOM_BLOCK_SIZE must be a non-zero power of two
+#endif
+
+	.macro cbo_range op
+		beqz	a1, 3f
+		fence
+		addi	t0, a0, 0
+		add	t1, a0, a1
+		addi	t1, t1, -1
+		li	t2, CBOM_BLOCK_SIZE
+		addi	t3, t2, -1
+		not	t3, t3
+		and	t0, t0, t3
+		and	t1, t1, t3
+1:
+		\op 0(t0)
+		beq	t0, t1, 2f
+		add	t0, t0, t2
+		j	1b
+2:
+		fence
+3:
+	.endm
+#endif
 
 /* void dcache_cleaninv_range(void *addr, size_t size); */
 FUNC dcache_cleaninv_range , :
+#if defined(CFG_RISCV_ISA_ZICBOM)
+	cbo_range cbo.flush
+#else
 	fence
+#endif
 	ret
 END_FUNC dcache_cleaninv_range
 
 /* void dcache_clean_range(void *addr, size_t size); */
 FUNC dcache_clean_range , :
+#if defined(CFG_RISCV_ISA_ZICBOM)
+	cbo_range cbo.clean
+#else
 	fence
+#endif
 	ret
 END_FUNC dcache_clean_range
 
 /* void dcache_inv_range(void *addr, size_t size); */
 FUNC dcache_inv_range , :
+#if defined(CFG_RISCV_ISA_ZICBOM)
+	cbo_range cbo.inval
+#else
 	fence
+#endif
 	ret
 END_FUNC dcache_inv_range
 

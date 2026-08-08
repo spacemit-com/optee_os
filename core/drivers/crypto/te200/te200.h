@@ -33,6 +33,7 @@ TEE_Result te200_dma_addr_prepare(enum te200_dma_engine engine,
 TEE_Result te200_plat_set_dma_addr_high(enum te200_dma_engine engine,
 					enum te200_dma_direction dir,
 					paddr_t pa);
+TEE_Result te200_plat_validate_dma_window(void);
 TEE_Result te200_cache_clean(const void *buf, size_t len);
 TEE_Result te200_cache_invalidate(void *buf, size_t len);
 TEE_Result te200_cache_clean_invalidate(void *buf, size_t len);

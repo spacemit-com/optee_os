@@ -38,6 +38,28 @@
 #define TE200_BASE			0xf0718000
 #define TE200_SIZE			0x4000
 
+/*
+ * TE200 HASH DMA Address Constraint
+ *
+ * The TE200 HASH engine uses 32-bit queue entries for DMA addresses.
+ * High address bits (pa >> 32) are routed through SEC_CIU_DDR_ACCESS_CTRL.
+ *
+ * CONSTRAINT: TDDRAM and SHMEM must be in the 4GB-8GB physical address range
+ * (pa >> 32 == 1) for hardware acceleration. Other ranges will fall back to
+ * software implementation with ~10x performance penalty.
+ *
+ * Current memory layout:
+ *   DRAM_BASE        = 0x102000000 (4GB + 32MB)
+ *   CFG_TDDRAM_START = 0x171000000 (5GB + 272MB)
+ *   CFG_SHMEM_START  = 0x172000000 (5GB + 288MB)
+ *
+ * All addresses satisfy: (addr >> 32) == 1
+ */
+
+/* SEC_CIU */
+#define SEC_CIU_BASE			0xf0580000
+#define SEC_CIU_SIZE			0x1000
+
 /* PMUMAIN */
 #define PMUMAIN_BASE			0xd4050000
 #define PMUMAIN_SIZE			0x3000

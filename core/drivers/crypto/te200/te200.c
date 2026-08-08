@@ -268,6 +268,11 @@ te200_plat_set_dma_addr_high(enum te200_dma_engine engine __unused,
 	return TEE_SUCCESS;
 }
 
+TEE_Result __weak te200_plat_validate_dma_window(void)
+{
+	return TEE_SUCCESS;
+}
+
 TEE_Result te200_dma_addr_prepare(enum te200_dma_engine engine,
 				  enum te200_dma_direction dir,
 				  paddr_t pa, size_t len,

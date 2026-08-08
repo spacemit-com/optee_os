@@ -13,10 +13,26 @@
 
 struct crypto_hash_ctx;
 
+enum te200_dma_engine {
+	TE200_DMA_ENGINE_HASH,
+};
+
+enum te200_dma_direction {
+	TE200_DMA_READ,
+	TE200_DMA_WRITE,
+};
+
 TEE_Result te200_init_once(void);
 TEE_Result te200_probe(void);
 TEE_Result te200_probe_readonly(void);
 TEE_Result te200_va2pa_contig(const void *va, size_t len, paddr_t *pa);
+TEE_Result te200_dma_addr_prepare(enum te200_dma_engine engine,
+				  enum te200_dma_direction dir,
+				  paddr_t pa, size_t len,
+				  uint32_t *pa_low);
+TEE_Result te200_plat_set_dma_addr_high(enum te200_dma_engine engine,
+					enum te200_dma_direction dir,
+					paddr_t pa);
 TEE_Result te200_cache_clean(const void *buf, size_t len);
 TEE_Result te200_cache_invalidate(void *buf, size_t len);
 TEE_Result te200_cache_clean_invalidate(void *buf, size_t len);

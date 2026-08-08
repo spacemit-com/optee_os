@@ -4,6 +4,7 @@
  */
 
 #include <config.h>
+#include <compiler.h>
 #include <initcall.h>
 #include <io.h>
 #include <kernel/cache_helpers.h>
@@ -253,6 +254,42 @@ TEE_Result te200_va2pa_contig(const void *va, size_t len, paddr_t *pa)
 			return TEE_ERROR_BAD_PARAMETERS;
 	}
 
+	return TEE_SUCCESS;
+}
+
+TEE_Result __weak
+te200_plat_set_dma_addr_high(enum te200_dma_engine engine __unused,
+			     enum te200_dma_direction dir __unused,
+			     paddr_t pa)
+{
+	if (pa >> 32)
+		return TEE_ERROR_NOT_IMPLEMENTED;
+
+	return TEE_SUCCESS;
+}
+
+TEE_Result te200_dma_addr_prepare(enum te200_dma_engine engine,
+				  enum te200_dma_direction dir,
+				  paddr_t pa, size_t len,
+				  uint32_t *pa_low)
+{
+	paddr_t end = pa;
+	TEE_Result res = TEE_SUCCESS;
+
+	if (!pa_low)
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (len > UINT32_MAX)
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (len && ADD_OVERFLOW(pa, len - 1, &end))
+		return TEE_ERROR_BAD_PARAMETERS;
+	if ((pa >> 32) != (end >> 32))
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	res = te200_plat_set_dma_addr_high(engine, dir, pa);
+	if (res)
+		return res;
+
+	*pa_low = (uint32_t)pa;
 	return TEE_SUCCESS;
 }
 

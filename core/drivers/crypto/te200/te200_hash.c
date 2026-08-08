@@ -454,7 +454,8 @@ static void te200_hash_switch_to_soft(struct te200_hash_ctx *hash)
 	memzero_explicit(hash->block_buf, hash->block_size);
 }
 
-static TEE_Result te200_hash_pa32(const void *buf, size_t len, paddr_t *pa)
+static TEE_Result te200_hash_pa_contig(const void *buf, size_t len,
+				       paddr_t *pa)
 {
 	TEE_Result res = TEE_SUCCESS;
 
@@ -464,10 +465,6 @@ static TEE_Result te200_hash_pa32(const void *buf, size_t len, paddr_t *pa)
 	res = te200_va2pa_contig(buf, len, pa);
 	if (res)
 		return res;
-	if (*pa > UINT32_MAX)
-		return TEE_ERROR_BAD_PARAMETERS;
-	if (len && *pa > UINT32_MAX - (len - 1))
-		return TEE_ERROR_BAD_PARAMETERS;
 
 	return TEE_SUCCESS;
 }
@@ -478,7 +475,7 @@ static bool te200_hash_direct_safe(const uint8_t *data, size_t len,
 	if (!len)
 		return true;
 
-	return !te200_hash_pa32(data, len, pa);
+	return !te200_hash_pa_contig(data, len, pa);
 }
 
 static TEE_Result te200_hash_alloc_dma_buf(uint8_t **buf, size_t *buf_len,
@@ -495,7 +492,7 @@ static TEE_Result te200_hash_alloc_dma_buf(uint8_t **buf, size_t *buf_len,
 	if (!alloc)
 		return TEE_ERROR_OUT_OF_MEMORY;
 
-	res = te200_hash_pa32(alloc, alloc_len, buf_pa);
+	res = te200_hash_pa_contig(alloc, alloc_len, buf_pa);
 	if (res) {
 		free(alloc);
 		return res;
@@ -510,11 +507,15 @@ static TEE_Result te200_hash_alloc_dma_buf(uint8_t **buf, size_t *buf_len,
 static TEE_Result te200_hash_hw_update_pa(struct te200_hash_ctx *hash,
 					  paddr_t data_pa, size_t len)
 {
+	uint32_t data_pa_low = 0;
 	TEE_Result res = TEE_SUCCESS;
 
-	te200_lock();
-	res = ce_dgst_update_pa(&hash->ce_ctx, (uint32_t)data_pa, len);
-	te200_unlock();
+	res = te200_dma_addr_prepare(TE200_DMA_ENGINE_HASH, TE200_DMA_READ,
+				     data_pa, len, &data_pa_low);
+	if (res)
+		return res;
+
+	res = ce_dgst_update_pa(&hash->ce_ctx, data_pa_low, len);
 
 	if (res == TEE_ERROR_COMMUNICATION || res == TEE_ERROR_BAD_STATE)
 		te200_hash_free_hw(hash);
@@ -595,7 +596,7 @@ static TEE_Result te200_hash_hw_update_bounce(struct te200_hash_ctx *hash,
 	if (!bounce)
 		return TEE_ERROR_OUT_OF_MEMORY;
 
-	res = te200_hash_pa32(bounce, bounce_len, &pa);
+	res = te200_hash_pa_contig(bounce, bounce_len, &pa);
 	if (res)
 		goto out;
 
@@ -716,25 +717,51 @@ static TEE_Result te200_hash_final(struct crypto_hash_ctx *ctx,
 		res = crypto_hash_final(hash->soft_ctx, tmp_digest,
 					hash->digest_size);
 	} else {
+		uint32_t digest_pa_low = 0;
+
+		if (!hash->hw_owned) {
+			res = TEE_ERROR_BAD_STATE;
+			goto out;
+		}
+
 		if (hash->block_idx) {
 			res = te200_hash_hw_update_direct(hash, hash->block_buf,
 							  hash->block_idx,
 							  hash->block_pa);
-			if (res)
+			if (res) {
+				if (res == TEE_ERROR_NOT_IMPLEMENTED) {
+					te200_hash_switch_to_soft(hash);
+					goto soft_final;
+				}
+				te200_hash_free_hw(hash);
 				goto out;
+			}
 			memzero_explicit(hash->block_buf, hash->block_size);
 			hash->block_idx = 0;
 		}
 
 		res = te200_cache_clean_invalidate(hash->digest_buf,
 						   hash->digest_size);
-		if (res)
+		if (res) {
+			te200_hash_free_hw(hash);
 			goto out;
+		}
 
-		te200_lock();
-		res = ce_dgst_finish_pa(&hash->ce_ctx,
-					(uint32_t)hash->digest_pa);
-		te200_unlock();
+		res = te200_dma_addr_prepare(TE200_DMA_ENGINE_HASH,
+					     TE200_DMA_WRITE,
+					     hash->digest_pa,
+					     hash->digest_size,
+					     &digest_pa_low);
+		if (res) {
+			if (res == TEE_ERROR_NOT_IMPLEMENTED) {
+				te200_hash_switch_to_soft(hash);
+				goto soft_final;
+			}
+			te200_hash_free_hw(hash);
+			goto out;
+		}
+
+		res = ce_dgst_finish_pa(&hash->ce_ctx, digest_pa_low);
 		te200_hash_free_hw(hash);
 
 		if (res)
@@ -747,7 +774,12 @@ static TEE_Result te200_hash_final(struct crypto_hash_ctx *ctx,
 
 		tmp_digest = hash->digest_buf;
 	}
+	goto copy_digest;
 
+soft_final:
+	res = crypto_hash_final(hash->soft_ctx, tmp_digest, hash->digest_size);
+
+copy_digest:
 	if (!res && len < hash->digest_size)
 		memcpy(digest, tmp_digest, len);
 	else if (!res && tmp_digest != digest)

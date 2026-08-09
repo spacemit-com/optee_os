@@ -2,6 +2,7 @@ $(call force,CFG_RV64_core,y)
 
 # ISA extension flags
 $(call force,CFG_RISCV_ISA_C,y)
+$(call force,CFG_RISCV_ISA_ZICBOM,y)
 $(call force,CFG_RISCV_FPU,y)
 
 $(call force,CFG_CORE_LARGE_PHYS_ADDR,y)
@@ -17,7 +18,7 @@ $(call force,CFG_CORE_SANITIZE_KADDRESS,n)
 
 # Hart-related flags
 CFG_TEE_CORE_NB_CORE ?= 16
-CFG_NUM_THREADS ?= 8
+CFG_NUM_THREADS ?= 16
 
 $(call force,CFG_BOOT_SYNC_CPU,y)
 
@@ -31,8 +32,10 @@ CFG_RISCV_SBI ?= y
 CFG_RISCV_WITH_M_MODE_SM ?= y
 
 # Use REE timer
-CFG_SECURE_TIME_SOURCE_REE ?= y
-CFG_RISCV_MTIME_RATE ?= 10000000
+CFG_SECURE_TIME_SOURCE_REE ?= n
+CFG_RISCV_MTIME_RATE ?= 24000000
+CFG_RISCV_TIME_SOURCE_RDTIME=y
+
 
 # K3 RTC is exposed to normal world through the OP-TEE RTC PTA.
 CFG_MMP_RTC ?= y
@@ -40,8 +43,16 @@ CFG_DRIVERS_RTC ?= y
 CFG_RTC_PTA ?= y
 
 CFG_TE200_CRYPTO_DRIVER ?= y
-CFG_TE200_PLATFORM_ENABLE_CLOCKS ?= n
+CFG_TE200_PLATFORM_ENABLE_CLOCKS ?= y
 CFG_TE200_HOST_ID ?= 0
+# TE200 HASH engine disabled: board benchmark shows the hardware digest is
+# slower than the software one (SHA-256 ~1.8-4.3x slower, SM3 ~1.1-1.5x
+# slower; so every digest falls back to the software implementation.
+# HAS_HASH / HASH_SHA* / HASH_SM3 / HASH_SELFTEST are all gated by this switch
+# and have no effect while it is n; flip it back to y (and restore the
+# per-algorithm switches) to re-enable the hardware HASH engine.
+CFG_TE200_HASH_DRV ?= n
+CFG_TE200_HAS_TRNG ?= n
 CFG_TE200_USE_DUMMY_OTP ?= y
 CFG_TE200_USE_DUMMY_TRNG ?= y
 
@@ -60,3 +71,4 @@ CFG_TEE_RAM_VA_SIZE ?= 0x00400000
 CFG_CORE_HEAP_SIZE ?= 0x30000
 CFG_SHMEM_START ?= 0x172000000
 CFG_SHMEM_SIZE ?= 0X1000000
+CFG_DTB_MAX_SIZE ?= 0x11000

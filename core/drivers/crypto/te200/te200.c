@@ -26,6 +26,7 @@
  * across init/update/final, such as HASH, must use their own owner state.
  */
 static struct mutex te200_mu = MUTEX_INITIALIZER;
+static struct mutex te200_state_mu = MUTEX_INITIALIZER;
 static struct mutex te200_hash_owner_mu = MUTEX_INITIALIZER;
 static vaddr_t te200_base;
 static bool te200_initialized;
@@ -154,6 +155,7 @@ TEE_Result te200_probe_readonly(void)
 	if (res)
 		return res;
 
+	te200_lock();
 	version = te200_top_read(TE200_TOP_STAT_VER);
 	cfg1 = te200_top_read(TE200_TOP_STAT_CFG1);
 	clock_ctl = te200_top_read(TE200_TOP_CTL_CLOCK_CTL);
@@ -167,6 +169,7 @@ TEE_Result te200_probe_readonly(void)
 	     version, cfg1, clock_ctl, reset_ctl);
 	te200_log_cfg(cfg1);
 out:
+	te200_unlock();
 	te200_end_access();
 	return res;
 }
@@ -175,7 +178,7 @@ TEE_Result te200_init_once(void)
 {
 	TEE_Result res = TEE_SUCCESS;
 
-	mutex_lock(&te200_mu);
+	mutex_lock(&te200_state_mu);
 	if (te200_initialized)
 		goto out;
 
@@ -191,7 +194,7 @@ TEE_Result te200_init_once(void)
 	IMSG("TE200 base initialized");
 
 out:
-	mutex_unlock(&te200_mu);
+	mutex_unlock(&te200_state_mu);
 	return res;
 }
 
@@ -211,13 +214,13 @@ TEE_Result te200_probe(void)
 		return res;
 	}
 
-	mutex_lock(&te200_mu);
+	mutex_lock(&te200_state_mu);
 	if (te200_registered) {
-		mutex_unlock(&te200_mu);
+		mutex_unlock(&te200_state_mu);
 		return TEE_SUCCESS;
 	}
 	te200_registered = true;
-	mutex_unlock(&te200_mu);
+	mutex_unlock(&te200_state_mu);
 
 	IMSG("TE200 base available");
 

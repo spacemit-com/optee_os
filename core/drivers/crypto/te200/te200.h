@@ -53,6 +53,9 @@ void te200_hash_owner_unlock(void);
  */
 void te200_sca_transaction_lock(void);
 void te200_sca_transaction_unlock(void);
+
+void te200_aca_owner_lock(void);
+void te200_aca_owner_unlock(void);
 TEE_Result te200_hash_alloc_ctx(struct crypto_hash_ctx **ctx, uint32_t algo);
 TEE_Result te200_hash_register(void);
 TEE_Result te200_cipher_register(void);

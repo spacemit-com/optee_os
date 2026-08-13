@@ -53,8 +53,9 @@
 #define CE_LITE_CIPHER_MODE_CTR
 #endif
 
-#if defined(CFG_TE200_RSA_DRV) || defined(CFG_TE200_SM2_DRV)
+#if defined(CFG_TE200_ACA_DRV) && defined(CFG_TE200_HAS_ACA)
 #define CE_LITE_BN
+#define CE_LITE_BN_MOD_ARITH
 #endif
 
 #if defined(CFG_TE200_RNG_DRV) && defined(CFG_TE200_HAS_TRNG)

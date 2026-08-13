@@ -17,6 +17,9 @@
 
 #include "ce_lite/src/ce_common.h"
 #include "te200.h"
+#if defined(CFG_TE200_ACA_DRV)
+#include "te200_aca.h"
+#endif
 #include "te200_pal.h"
 #include "te200_regs.h"
 
@@ -35,6 +38,7 @@ static struct mutex te200_hash_owner_mu = MUTEX_INITIALIZER;
  * context lifetime and blocking on it cannot deadlock the same thread.
  */
 static struct mutex te200_sca_transaction_mu = MUTEX_INITIALIZER;
+static struct mutex te200_aca_owner_mu = MUTEX_INITIALIZER;
 static vaddr_t te200_base;
 static bool te200_initialized;
 static bool te200_registered;
@@ -242,6 +246,12 @@ TEE_Result te200_probe(void)
 		return res;
 #endif
 
+#if defined(CFG_TE200_ACA_DRV)
+	res = te200_aca_register();
+	if (res)
+		return res;
+#endif
+
 	/* All sub-drivers registered: mark registered only now so a failure
 	 * above is not masked and te200_probe() can retry on a later boot. */
 	te200_registered = true;
@@ -394,4 +404,14 @@ void te200_sca_transaction_lock(void)
 void te200_sca_transaction_unlock(void)
 {
 	mutex_unlock(&te200_sca_transaction_mu);
+}
+
+void te200_aca_owner_lock(void)
+{
+	mutex_lock(&te200_aca_owner_mu);
+}
+
+void te200_aca_owner_unlock(void)
+{
+	mutex_unlock(&te200_aca_owner_mu);
 }

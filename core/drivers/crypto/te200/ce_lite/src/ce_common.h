@@ -34,6 +34,10 @@ extern ce_hw_cfg_t ce_hw_cfg;
 #define TOP_CTL_CLOCK_CTL_SCA_CLK_EN_SHIFT	U(1)
 #define TOP_CTL_RESET_CTL_SCA_SRESET_SHIFT	U(1)
 
+#define TOP_CTL_CLOCK_CTL_ACA_CLK_EN_SHIFT	U(2)
+#define TOP_CTL_RESET_CTL_ACA_SRESET_SHIFT	U(2)
+
+#define ACA_OFS			TE200_ACA_OFS(CE_CFG_HOST_ID)
 #define HASH_OFS		TE200_HASH_OFS(CE_CFG_HOST_ID)
 #define SCA_OFS			TE200_SCA_OFS(CE_CFG_HOST_ID)
 
@@ -42,7 +46,7 @@ extern ce_hw_cfg_t ce_hw_cfg;
 #endif
 
 #ifndef CE_ARRAY_SIZE
-#define CE_ARRAY_SIZE(a)	(sizeof(a) / sizeof((a)[0]))
+#define CE_ARRAY_SIZE(a)	ARRAY_SIZE(a)
 #endif
 
 /*
@@ -54,6 +58,9 @@ extern ce_hw_cfg_t ce_hw_cfg;
 #define CE_MIN(a, b) \
 	__extension__({ __typeof__(a) _a = (a); __typeof__(a) _b = (b); \
 			_a < _b ? _a : _b; })
+#define CE_MAX(a, b) \
+	__extension__({ __typeof__(a) _a = (a); __typeof__(a) _b = (b); \
+			_a > _b ? _a : _b; })
 #define CE_ROUND_UP(x, a)	ROUNDUP2(x, a)
 #define CE_ROUND_DOWN(x, a)	ROUNDDOWN2(x, a)
 #define CE_IS_ALIGNED(x, a)	IS_ALIGNED(x, a)
@@ -65,5 +72,14 @@ extern ce_hw_cfg_t ce_hw_cfg;
 #define GET_BITS(v, s, w)	(((v) >> (s)) & GENMASK_32((w) - 1, 0))
 #define FIELD_GET(val, rn, fn)	GET_BITS((val), rn ## _ ## fn ## _SHIFT, \
 					 rn ## _ ## fn ## _WIDTH)
+
+#define CHECK_SUCCESS_GOTO(ret, label) \
+	do { \
+		if ((ret) != TEE_SUCCESS) \
+			goto label; \
+	} while (0)
+
+/* The maximum retry count when calling random fuction */
+#define CE_RANDOM_RETRY_CNT (30)
 
 #endif /* CE_COMMON_H */

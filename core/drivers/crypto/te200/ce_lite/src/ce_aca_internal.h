@@ -69,9 +69,10 @@ TEE_Result ce_bn_sub_mod(ce_bn_t *bnr,
     defined(CE_LITE_ECDSA) || defined(CE_LITE_SM2DSA_SIGN)
 TEE_Result ce_bn_inv_mod(ce_bn_t *bnr, const ce_bn_t *bna, const ce_bn_t *bnn);
 #endif
-TEE_Result ce_bn_bitlen(const ce_bn_t *bn);
+/* These two report a value, not a status; they return -1 on failure. */
+int32_t ce_bn_bitlen(const ce_bn_t *bn);
 #if defined(CE_LITE_RSASSA)
-TEE_Result ce_bn_get_bit(const ce_bn_t *bn, int32_t pos);
+int32_t ce_bn_get_bit(const ce_bn_t *bn, int32_t pos);
 #endif
 
 /**

@@ -13,3 +13,5 @@ srcs-$(CFG_TE200_CIPHER_DRV) += te200_cipher.c
 srcs-$(CFG_TE200_ACA_DRV) += ce_lite/src/ce_aca.c
 srcs-$(CFG_TE200_ACA_DRV) += ce_lite/src/ce_aca_bn.c
 srcs-$(CFG_TE200_ACA_DRV) += te200_aca.c
+srcs-$(CFG_TE200_ACA_RSA) += ce_lite/src/ce_aca_rsa.c
+srcs-$(CFG_TE200_ACA_RSA) += te200_rsa.c

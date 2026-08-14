@@ -252,6 +252,12 @@ TEE_Result te200_probe(void)
 		return res;
 #endif
 
+#if defined(CFG_TE200_ACA_RSA)
+	res = te200_rsa_register();
+	if (res)
+		return res;
+#endif
+
 	/* All sub-drivers registered: mark registered only now so a failure
 	 * above is not masked and te200_probe() can retry on a later boot. */
 	te200_registered = true;

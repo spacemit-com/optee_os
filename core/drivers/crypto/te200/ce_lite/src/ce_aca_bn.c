@@ -219,10 +219,14 @@ TEE_Result ce_bn_inv_mod(ce_bn_t *bnr, const ce_bn_t *bna, const ce_bn_t *bnn)
  * 2. RSA Sign && Verify
  */
 #if defined(CE_LITE_RSASSA) || defined(CE_LITE_ECP)
-TEE_Result ce_bn_bitlen(const ce_bn_t *bn)
+/*
+ * Reports a bit length, not a status. Callers check for a negative value,
+ * so a failure is signalled as -1 rather than as a TEE_Result.
+ */
+int32_t ce_bn_bitlen(const ce_bn_t *bn)
 {
     if ((NULL == bn) || (NULL == bn->ctx)) {
-        return TEE_ERROR_BAD_PARAMETERS;
+        return -1;
     }
     return (int32_t)aca_op_bitlen(bn->ctx);
 }
@@ -232,10 +236,11 @@ TEE_Result ce_bn_bitlen(const ce_bn_t *bn)
  * 1. RSA Sign && Verify
  */
 #if defined(CE_LITE_RSASSA)
-TEE_Result ce_bn_get_bit(const ce_bn_t *bn, int32_t pos)
+/* Reports a bit value, not a status. Failure is signalled as -1. */
+int32_t ce_bn_get_bit(const ce_bn_t *bn, int32_t pos)
 {
     if ((NULL == bn) || (NULL == bn->ctx)) {
-        return TEE_ERROR_BAD_PARAMETERS;
+        return -1;
     }
     return aca_op_get_bit_value(bn->ctx, (size_t)pos);
 }

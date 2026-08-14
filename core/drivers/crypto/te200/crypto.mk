@@ -21,6 +21,13 @@ ifeq ($(call cfg-one-enabled,CFG_TE200_ACA_RSA CFG_TE200_ACA_ECDSA CFG_TE200_ACA
 $(call force,CFG_TE200_ACA_DRV,y,Mandated by a TE200 ACA algorithm)
 endif
 
+# Enable RSA public acceleration. OP-TEE keeps ownership of the RSASSA
+# encoding layers, so only the generic RSA/ACIPHER driver hooks are needed.
+ifeq ($(CFG_TE200_ACA_RSA),y)
+$(call force,CFG_CRYPTO_DRV_RSA,y,Mandated by CFG_TE200_ACA_RSA)
+$(call force,CFG_CRYPTO_DRV_ACIPHER,y,Mandated by CFG_TE200_ACA_RSA)
+endif
+
 # Enable HASH crypto driver
 ifeq ($(CFG_TE200_HASH_DRV),y)
 $(call force,CFG_CRYPTO_DRV_HASH,y,Mandated by CFG_TE200_HASH_DRV)

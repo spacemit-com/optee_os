@@ -58,6 +58,22 @@
 #define CE_LITE_BN_MOD_ARITH
 #endif
 
+/*
+ * Only the public RSA primitive is enabled. CE_LITE_RSA_PKCS_V15 and
+ * CE_LITE_RSA_PKCS_V21 stay off because OP-TEE owns PKCS#1 v1.5/PSS/MGF1
+ * encoding and would never call the CE Lite SSA layer, which additionally
+ * depends on the CE hash engine.
+ *
+ * CE_LITE_RSASSA_SIGN and CE_LITE_BLINDING stay off because this port does not
+ * build with them yet: ce_common.h is missing CE_RANDOM_RETRY_CNT, and
+ * aca_op_mul()/aca_op_add() lack the 'error' label that OP_EXEC_ONE_CMD() jumps
+ * to. Blinding needs no hardware RNG; ce_rsa_private() takes f_rng from the
+ * caller.
+ */
+#if defined(CFG_TE200_ACA_RSA)
+#define CE_LITE_RSASSA
+#endif
+
 #if defined(CFG_TE200_RNG_DRV) && defined(CFG_TE200_HAS_TRNG)
 #define CE_LITE_TRNG
 #endif

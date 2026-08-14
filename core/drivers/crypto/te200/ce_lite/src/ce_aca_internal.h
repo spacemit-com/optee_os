@@ -184,20 +184,20 @@ TEE_Result ce_bn_ecp_muladd(const ce_bn_t *P,
                          ce_bn_t *R_Y,
                          ce_bn_t *R_Z);
 
-int32_t ce_ecp_gen_privkey(const ce_ecp_group_t *grp,
+TEE_Result ce_ecp_gen_privkey(const ce_ecp_group_t *grp,
                            ce_bn_t *d,
                            int32_t (*f_rng)(void *, uint8_t *, size_t),
                            void *p_rng);
-int32_t ce_ecp_copy(ce_ecp_point_t *P, const ce_ecp_point_t *Q);
-int32_t ce_ecp_group_copy(ce_ecp_group_t *dst, const ce_ecp_group_t *src);
-int32_t ce_ecp_is_zero(ce_ecp_point_t *pt);
+TEE_Result ce_ecp_copy(ce_ecp_point_t *P, const ce_ecp_point_t *Q);
+TEE_Result ce_ecp_group_copy(ce_ecp_group_t *dst, const ce_ecp_group_t *src);
+TEE_Result ce_ecp_is_zero(ce_ecp_point_t *pt, bool *is_zero);
 #endif
 
 #if defined(CE_LITE_ASN1)
-int32_t ce_asn1_get_len(uint8_t **p, const uint8_t *limit, size_t *len);
-int32_t
+TEE_Result ce_asn1_get_len(uint8_t **p, const uint8_t *limit, size_t *len);
+TEE_Result
 ce_asn1_get_tag(uint8_t **p, const uint8_t *limit, size_t *len, int32_t tag);
-int32_t ce_asn1_get_mpi(uint8_t **p, const uint8_t *limit, ce_bn_t *X);
+TEE_Result ce_asn1_get_mpi(uint8_t **p, const uint8_t *limit, ce_bn_t *X);
 int32_t ce_asn1_write_len(uint8_t **p, uint8_t *start, size_t len);
 int32_t ce_asn1_write_tag(uint8_t **p, uint8_t *start, uint8_t tag);
 int32_t ce_asn1_write_mpi(uint8_t **p, uint8_t *start, const ce_bn_t *X);

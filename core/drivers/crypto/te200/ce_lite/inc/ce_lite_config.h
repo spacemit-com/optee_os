@@ -78,6 +78,46 @@
 #define CE_LITE_RSASSA_SIGN
 #endif
 
+/*
+ * ECP is the shared point arithmetic layer for ECDSA and SM2-DSA. Each curve's
+ * domain parameters are compiled in only when its own switch is set, so an
+ * ECDSA-only build does not carry the SM2 curve. Signing stays off with
+ * CE_LITE_ECDSA_SIGN: ce_aca_ecdsa.c references CE_RANDOM_RETRY_CNT, which this
+ * port dropped from ce_common.h, so enabling it does not build.
+ */
+#if defined(CFG_TE200_ACA_ECDSA) || defined(CFG_TE200_ACA_SM2DSA)
+#define CE_LITE_ECP
+/* ce_aca_ecp.c defines the ASN.1 helpers unconditionally, so their
+ * declarations in ce_aca_internal.h must be visible alongside it.
+ */
+#define CE_LITE_ASN1
+#endif
+
+#if defined(CFG_TE200_ACA_CURVE_P192)
+#define CE_LITE_ECP_DP_SECP192R1
+#endif
+
+#if defined(CFG_TE200_ACA_CURVE_P224)
+#define CE_LITE_ECP_DP_SECP224R1
+#endif
+
+
+#if defined(CFG_TE200_ACA_CURVE_P256)
+#define CE_LITE_ECP_DP_SECP256R1
+#endif
+
+#if defined(CFG_TE200_ACA_CURVE_P384)
+#define CE_LITE_ECP_DP_SECP384R1
+#endif
+
+#if defined(CFG_TE200_ACA_CURVE_P521)
+#define CE_LITE_ECP_DP_SECP521R1
+#endif
+
+#if defined(CFG_TE200_ACA_CURVE_SM2P256)
+#define CE_LITE_ECP_DP_SM2P256V1
+#endif
+
 #if defined(CFG_TE200_RNG_DRV) && defined(CFG_TE200_HAS_TRNG)
 #define CE_LITE_TRNG
 #endif

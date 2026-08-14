@@ -10,15 +10,35 @@ CFG_TE200_ACA_DRV ?= n
 CFG_TE200_ACA_RSA ?= n
 CFG_TE200_ACA_ECDSA ?= n
 CFG_TE200_ACA_SM2DSA ?= n
+CFG_TE200_ACA_CURVE_P192 ?= n
+CFG_TE200_ACA_CURVE_P224 ?= n
 CFG_TE200_ACA_CURVE_P256 ?= n
+CFG_TE200_ACA_CURVE_P384 ?= n
 CFG_TE200_ACA_CURVE_P521 ?= n
-CFG_TE200_ACA_CURVE_SM2P256 ?= n
+# Defaulted below rather than here: SM2-DSA forces this curve on, and a `?= n`
+# recorded first would make that force a conflicting-value error.
+CFG_TE200_ACA_CURVE_SM2P256 ?= $(CFG_TE200_ACA_SM2DSA)
 CFG_TE200_ACA_SIGN ?= n
 CFG_TE200_ACA_SELFTEST ?= n
 CFG_TE200_RNG_DRV ?= n
 
 ifeq ($(call cfg-one-enabled,CFG_TE200_ACA_RSA CFG_TE200_ACA_ECDSA CFG_TE200_ACA_SM2DSA),y)
 $(call force,CFG_TE200_ACA_DRV,y,Mandated by a TE200 ACA algorithm)
+endif
+
+# SM2-DSA is defined only over its own curve, so its switch implies it.
+ifeq ($(CFG_TE200_ACA_SM2DSA),y)
+$(call force,CFG_TE200_ACA_CURVE_SM2P256,y,Mandated by CFG_TE200_ACA_SM2DSA)
+endif
+
+# ECP without a curve would compile point arithmetic that no group can use.
+ifeq ($(call cfg-one-enabled,CFG_TE200_ACA_ECDSA CFG_TE200_ACA_SM2DSA),y)
+ifneq ($(call cfg-one-enabled,CFG_TE200_ACA_CURVE_P192 CFG_TE200_ACA_CURVE_P224 \
+			      CFG_TE200_ACA_CURVE_P256 CFG_TE200_ACA_CURVE_P384 \
+			      CFG_TE200_ACA_CURVE_P521 \
+			      CFG_TE200_ACA_CURVE_SM2P256),y)
+$(error TE200 ACA ECC enabled without any CFG_TE200_ACA_CURVE_* curve)
+endif
 endif
 
 # Enable RSA public acceleration. OP-TEE keeps ownership of the RSASSA

@@ -106,7 +106,7 @@ static inline void reset_last_op_status(void)
             ret = op_exec_cmd(ACA_OP_##_code_, _len_type_id_, _op_a_,          \
                               (aca_op_t *)_b_, -1, _op_c_, _op_r_);            \
         }                                                                      \
-        CHECK_SUCCESS_GOTO(ret, error);                                        \
+        CHECK_SUCCESS_GOTO(ret, end);                                          \
     } while (0)
 #define OP_ECP_WAIT(_empty_)                                                   \
     do {                                                                       \
@@ -128,12 +128,12 @@ static inline void reset_last_op_status(void)
             ret = op_submit_cmd(ACA_OP_##_code_, _len_type_id_, _op_a_,        \
                                 (aca_op_t *)_b_, -1, _op_c_, _op_r_);          \
         }                                                                      \
-        CHECK_SUCCESS_GOTO(ret, error);                                        \
+        CHECK_SUCCESS_GOTO(ret, end);                                          \
     } while (0)
 #define OP_ECP_WAIT(_empty_)                                                   \
     do {                                                                       \
         ret = op_wait_cmd();                                                   \
-        CHECK_SUCCESS_GOTO(ret, error);                                        \
+        CHECK_SUCCESS_GOTO(ret, end);                                          \
     } while (0)
 
 #endif /* ECP_DBG_PRINT_DETAIL_EN */
@@ -1426,7 +1426,7 @@ TEE_Result aca_op_cmp_u32(aca_op_t *op_a, uint32_t b, int32_t *result)
         PAL_ASSERT(NULL != op_a->data);
 
         ret = aca_op_export_bin(op_a, tmp_a_buf, sizeof(tmp_a_buf));
-        if ((int32_t)TEE_ERROR_SHORT_BUFFER == ret) {
+        if (TEE_ERROR_SHORT_BUFFER == ret) {
             /* op_a can't fill into 32bits buffer, a > b */
             *result = 1;
             ret     = TEE_SUCCESS;
@@ -2506,19 +2506,19 @@ static int32_t jaco_to_affi(aca_op_t *P,
     PAL_ASSERT(jz->blk_num == op_blk_num);
 
     ret = op_prepare(P, GR_USAGE_N);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(np, GR_USAGE_P);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(jx, GR_USAGE_IN);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(jy, GR_USAGE_IN);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(jz, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare_tmp(0, op_blk_num);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare_tmp(1, op_blk_num);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     for (i = 0; i < (int32_t)CE_ARRAY_SIZE(tmp); i++) {
         aca_op_init(&(tmp[i]));
         tmp[i].blk_num = op_blk_num;
@@ -2567,7 +2567,7 @@ end:
     return ret;
 }
 
-static void _double_point_jj(aca_op_t *A,
+static TEE_Result _double_point_jj(aca_op_t *A,
                              aca_op_t *Tx,
                              aca_op_t *Ty,
                              aca_op_t *Tz,
@@ -2576,6 +2576,8 @@ static void _double_point_jj(aca_op_t *A,
                              bool o_mj_en,
                              aca_op_t u[])
 {
+    TEE_Result ret = TEE_SUCCESS;
+
     OP_ECP_PREPARE();
     OP_ECP_EXEC(MODMUL, ACA_LENTYPE_ID_BIT_OP, Tx, 0, Tx, 0, &u[0]);
     OP_ECP_EXEC(MODADD, ACA_LENTYPE_ID_BIT_OP, &u[0], 0, &u[0], 0, &u[1]);
@@ -2612,10 +2614,12 @@ static void _double_point_jj(aca_op_t *A,
     }
     OP_ECP_WAIT();
 
-    return;
+
+end:
+    return ret;
 }
 
-static void _add_point_ajj(aca_op_t *A,
+static TEE_Result _add_point_ajj(aca_op_t *A,
                            aca_op_t *X,
                            aca_op_t *Y,
                            aca_op_t *Z,
@@ -2625,6 +2629,8 @@ static void _add_point_ajj(aca_op_t *A,
                            bool o_mj_en,
                            aca_op_t u[])
 {
+    TEE_Result ret = TEE_SUCCESS;
+
     OP_ECP_PREPARE();
     OP_ECP_EXEC(MODMUL, ACA_LENTYPE_ID_BIT_OP, Z, 0, Z, 0, &u[0]);
     OP_ECP_EXEC(MODMUL, ACA_LENTYPE_ID_BIT_OP, &u[0], 0, Z, 0, &u[1]);
@@ -2656,10 +2662,12 @@ static void _add_point_ajj(aca_op_t *A,
     }
     OP_ECP_WAIT();
 
-    return;
+
+end:
+    return ret;
 }
 
-static void _add_point_jjj(aca_op_t *P,
+static TEE_Result _add_point_jjj(aca_op_t *P,
                            aca_op_t *X,
                            aca_op_t *Y,
                            aca_op_t *Z,
@@ -2671,6 +2679,8 @@ static void _add_point_jjj(aca_op_t *P,
                            aca_op_t *Z2,
                            aca_op_t u[])
 {
+    TEE_Result ret = TEE_SUCCESS;
+
     OP_ECP_PREPARE();
     OP_ECP_EXEC(MODMUL, ACA_LENTYPE_ID_BIT_OP, Z2, 0, Z2, 0, &u[0]);
     OP_ECP_EXEC(MODMUL, ACA_LENTYPE_ID_BIT_OP, Z1, 0, Z1, 0, &u[1]);
@@ -2703,7 +2713,10 @@ static void _add_point_jjj(aca_op_t *P,
 
     OP_ECP_WAIT();
 
-    return;
+
+error:
+end:
+    return ret;
 }
 
 /**
@@ -2788,13 +2801,13 @@ static int32_t ecp_mul(aca_op_t *P,
     }
 
     ret = aca_op_copy_change_size(&tmp_k, k, full_blk_num);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     /* calculate k3 */
     op_cfg_len_type(ACA_LENTYPE_ID_BLK_OP, full_bit_len);
     ret = op_prepare(&tmp_k, GR_USAGE_IN);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(&k3, GR_USAGE_OUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
 #ifdef ECP_DBG_PRINT_SIMPLE_EN
         aca_op_dump("tmp_k:", &tmp_k);
 #endif
@@ -2845,31 +2858,31 @@ static int32_t ecp_mul(aca_op_t *P,
      * make all common used GRs as INOUT.
      **/
     ret = op_prepare(G_X, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(&Tx, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(G_Y, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(&Ty, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(G_Z, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(&Tz, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(A, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(&W, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(P, GR_USAGE_N);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(&neg_Y, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(np, GR_USAGE_P);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare_tmp(0, full_blk_num);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare_tmp(1, full_blk_num);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     for (i = 0; i < (int32_t)CE_ARRAY_SIZE(u); i++) {
         ret = op_prepare(&u[i], GR_USAGE_INOUT);
         CHECK_SUCCESS_GOTO(ret, end);
@@ -2902,11 +2915,12 @@ static int32_t ecp_mul(aca_op_t *P,
 
         if (k3_bit_val == k_bit_val) {
             /* 0 */
-            _double_point_jj(A, &Tx, &Ty, &Tz, &W, true, true, u);
+            ret = _double_point_jj(A, &Tx, &Ty, &Tz, &W, true, true, u);
         } else {
             /* +- */
-            _double_point_jj(A, &Tx, &Ty, &Tz, &W, true, false, u);
+            ret = _double_point_jj(A, &Tx, &Ty, &Tz, &W, true, false, u);
         }
+        CHECK_SUCCESS_GOTO(ret, end);
 
         if ((k3_bit_val == 1) && (k_bit_val == 0)) {
             /* + */
@@ -2918,7 +2932,8 @@ static int32_t ecp_mul(aca_op_t *P,
             used_y = NULL;
         }
         if (used_y) {
-            _add_point_ajj(A, &Tx, &Ty, &Tz, G_X, used_y, &W, true, u);
+            ret = _add_point_ajj(A, &Tx, &Ty, &Tz, G_X, used_y, &W, true, u);
+            CHECK_SUCCESS_GOTO(ret, end);
         } else {
             /*do not support blinding here, no do nothing*/
         }
@@ -2928,6 +2943,7 @@ static int32_t ecp_mul(aca_op_t *P,
     sram_read_data(Tx.sram_addr, R_X->blk_num, R_X->data);
     sram_read_data(Ty.sram_addr, R_Y->blk_num, R_Y->data);
     sram_read_data(Tz.sram_addr, R_Z->blk_num, R_Z->data);
+end:
 
     op_release(G_X);
     op_release(&Tx);
@@ -2940,6 +2956,8 @@ static int32_t ecp_mul(aca_op_t *P,
     op_release(P);
     op_release(&neg_Y);
     op_release(np);
+    op_release(&tmp_k);
+    op_release(&k3);
     op_release_tmp(0, full_blk_num);
     op_release_tmp(1, full_blk_num);
     for (i = 0; i < (int32_t)CE_ARRAY_SIZE(u); i++) {
@@ -3047,44 +3065,47 @@ static int32_t ecp_add(aca_op_t *P,
 
     /* Same as ECP MUL, prepare all used GRs */
     ret = op_prepare(G1_X, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(&Tx, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(G1_Y, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(&Ty, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(G1_Z, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(&Tz, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(P, GR_USAGE_N);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(G2_X, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(G2_Y, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(G2_Z, GR_USAGE_INOUT);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare(np, GR_USAGE_P);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare_tmp(0, full_blk_num);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     ret = op_prepare_tmp(1, full_blk_num);
-    CHECK_SUCCESS_GOTO(ret, error);
+    CHECK_SUCCESS_GOTO(ret, end);
     for (i = 0; i < CE_ARRAY_SIZE(u); i++) {
         ret = op_prepare(&u[i], GR_USAGE_INOUT);
         CHECK_SUCCESS_GOTO(ret, end);
     }
 
     /* call jacobin point addition */
-    _add_point_jjj(P, &Tx, &Ty, &Tz, G1_X, G1_Y, G1_Z, G2_X, G2_Y, G2_Z, u);
+    ret = _add_point_jjj(P, &Tx, &Ty, &Tz, G1_X, G1_Y, G1_Z, G2_X, G2_Y, G2_Z,
+                         u);
+    CHECK_SUCCESS_GOTO(ret, end);
 
     /* Copy to R_X, R_Y, R_Z */
     sram_read_data(Tx.sram_addr, R_X->blk_num, R_X->data);
     sram_read_data(Ty.sram_addr, R_Y->blk_num, R_Y->data);
     sram_read_data(Tz.sram_addr, R_Z->blk_num, R_Z->data);
 
+end:
     op_release(G1_X);
     op_release(&Tx);
     op_release(G1_Y);

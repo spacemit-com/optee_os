@@ -20,13 +20,7 @@ srcs-$(CFG_TE200_ACA_DRV) += ce_lite/src/ce_aca_bn.c
 srcs-$(CFG_TE200_ACA_RSA) += te200_rsa.c
 srcs-$(CFG_TE200_ACA_RSA) += ce_lite/src/ce_aca_rsa.c
 
-srcs-$(CFG_TE200_ACA_ECDSA) += ce_lite/src/ce_aca_ecdsa.c
-srcs-$(CFG_TE200_ACA_SM2DSA) += ce_lite/src/ce_aca_sm2dsa.c
-
-# ECP and the ECC backend are shared by ECDSA and SM2-DSA; compile each once
-# when either is enabled. te200_ecc.c registers the single drvcrypt ECC backend
-# that dispatches both algorithms.
+# ECP is shared by ECDSA and SM2-DSA; compile it once when either is enabled.
 ifeq ($(call cfg-one-enabled,CFG_TE200_ACA_ECDSA CFG_TE200_ACA_SM2DSA),y)
 srcs-y += ce_lite/src/ce_aca_ecp.c
-srcs-y += te200_ecc.c
 endif

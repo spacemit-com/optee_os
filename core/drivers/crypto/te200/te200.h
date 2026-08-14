@@ -15,6 +15,7 @@ struct crypto_hash_ctx;
 
 enum te200_dma_engine {
 	TE200_DMA_ENGINE_HASH,
+	TE200_DMA_ENGINE_SCA,
 };
 
 enum te200_dma_direction {
@@ -44,6 +45,14 @@ void te200_lock(void);
 void te200_unlock(void);
 bool te200_hash_owner_trylock(void);
 void te200_hash_owner_unlock(void);
+/*
+ * Blocking ownership of one complete SCA cipher transaction
+ * (INIT -> PROC* -> FINISH). Scoped to a single public update, so it cannot
+ * be held across a drvcrypt context lifetime. Lock order is this mutex ->
+ * platform DMA-high serialization -> the short te200_mu MMIO lock.
+ */
+void te200_sca_transaction_lock(void);
+void te200_sca_transaction_unlock(void);
 TEE_Result te200_hash_alloc_ctx(struct crypto_hash_ctx **ctx, uint32_t algo);
 TEE_Result te200_hash_register(void);
 

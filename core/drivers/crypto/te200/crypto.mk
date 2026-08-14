@@ -18,4 +18,19 @@ $(call force,CFG_CRYPTO_DRV_HASH,y,Mandated by CFG_TE200_HASH_DRV)
 # vendor layer compiles to stubs and every algorithm maps to NOT_IMPLEMENTED.
 CFG_TE200_HAS_HASH ?= n
 endif
+
+# Enable CIPHER crypto driver
+ifeq ($(CFG_TE200_CIPHER_DRV),y)
+$(call force,CFG_CRYPTO_DRV_CIPHER,y,Mandated by CFG_TE200_CIPHER_DRV)
+
+# CFG_TE200_HAS_SCA stays a platform capability: without SCA the vendor layer
+# compiles to stubs and registration is skipped at runtime.
+CFG_TE200_HAS_SCA ?= n
+CFG_TE200_CIPHER_AES ?= y
+CFG_TE200_CIPHER_SM4 ?= y
+
+ifeq (,$(filter y,$(CFG_TE200_CIPHER_AES) $(CFG_TE200_CIPHER_SM4)))
+$(error CFG_TE200_CIPHER_DRV requires CFG_TE200_CIPHER_AES or CFG_TE200_CIPHER_SM4)
+endif
+endif
 endif

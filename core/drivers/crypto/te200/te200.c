@@ -28,6 +28,13 @@
 static struct mutex te200_mu = MUTEX_INITIALIZER;
 static struct mutex te200_state_mu = MUTEX_INITIALIZER;
 static struct mutex te200_hash_owner_mu = MUTEX_INITIALIZER;
+/*
+ * te200_sca_transaction_mu owns one complete SCA cipher transaction. It is
+ * deliberately distinct from te200_hash_owner_mu: SCA hardware state does not
+ * survive between public cipher updates, so this lock never spans a drvcrypt
+ * context lifetime and blocking on it cannot deadlock the same thread.
+ */
+static struct mutex te200_sca_transaction_mu = MUTEX_INITIALIZER;
 static vaddr_t te200_base;
 static bool te200_initialized;
 static bool te200_registered;
@@ -372,4 +379,14 @@ bool te200_hash_owner_trylock(void)
 void te200_hash_owner_unlock(void)
 {
 	mutex_unlock(&te200_hash_owner_mu);
+}
+
+void te200_sca_transaction_lock(void)
+{
+	mutex_lock(&te200_sca_transaction_mu);
+}
+
+void te200_sca_transaction_unlock(void)
+{
+	mutex_unlock(&te200_sca_transaction_mu);
 }

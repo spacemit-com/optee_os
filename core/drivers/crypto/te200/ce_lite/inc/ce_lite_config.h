@@ -32,8 +32,25 @@
 #define CE_LITE_SM3
 #endif
 
-#if defined(CFG_TE200_CIPHER_DRV)
+/*
+ * SCA cipher capability is platform-owned. The driver only translates the
+ * CFG_TE200_* defaults; it must not assume AES, SM4, or a chaining mode.
+ */
+#if defined(CFG_TE200_CIPHER_DRV) && defined(CFG_TE200_HAS_SCA)
 #define CE_LITE_CIPHER
+
+#if defined(CFG_TE200_CIPHER_AES)
+#define CE_LITE_AES
+#endif
+
+#if defined(CFG_TE200_CIPHER_SM4)
+#define CE_LITE_SM4
+#endif
+
+/* ECB/CBC/CTR NOPAD are the modes this port implements */
+#define CE_LITE_CIPHER_MODE_ECB
+#define CE_LITE_CIPHER_MODE_CBC
+#define CE_LITE_CIPHER_MODE_CTR
 #endif
 
 #if defined(CFG_TE200_RSA_DRV) || defined(CFG_TE200_SM2_DRV)

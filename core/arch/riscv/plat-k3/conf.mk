@@ -56,6 +56,14 @@ CFG_TE200_HAS_TRNG ?= n
 CFG_TE200_USE_DUMMY_OTP ?= y
 CFG_TE200_USE_DUMMY_TRNG ?= y
 
+# Read-only GEU/eFuse access.
+CFG_K3_EFUSE ?= y
+
+# Boot with a public development HUK when the fuses are blank. Insecure: every
+# subkey becomes reproducible from the source tree. Required for bring-up on
+# unfused boards, since CFG_REE_FS_TA routes TA loading through the HUK.
+CFG_K3_HUK_ALLOW_UNFUSED ?= y
+
 CFG_TEE_CORE_LOG_LEVEL ?= 4
 
 # TA-related flags

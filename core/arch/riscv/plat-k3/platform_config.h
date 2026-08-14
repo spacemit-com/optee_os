@@ -32,7 +32,7 @@
 
 /* RTC */
 #define SEC_RTC_BASE		0xf0615000
-#define RTC_SIZE		0x1000
+#define SEC_RTC_SIZE		0x1000
 
 /* TE200 crypto engine */
 #define TE200_BASE			0xf0718000
@@ -50,8 +50,8 @@
  *
  * Current memory layout:
  *   DRAM_BASE        = 0x102000000 (4GB + 32MB)
- *   CFG_TDDRAM_START = 0x171000000 (5GB + 272MB)
- *   CFG_SHMEM_START  = 0x172000000 (5GB + 288MB)
+ *   CFG_TDDRAM_START = 0x171000000 (5GB + 784MB)
+ *   CFG_SHMEM_START  = 0x172000000 (5GB + 800MB)
  *
  * All addresses satisfy: (addr >> 32) == 1
  */
@@ -69,6 +69,17 @@
 #define PMUAP_BASE			0xd4282000
 #define PMUAP_SIZE			0x1000
 #define PMU_AES_CLK_RES_CTRL		(PMUAP_BASE + 0x868)
+
+/*
+ * GEU / eFuse
+ *
+ * The register window is 0xf0702800..0xf0702bff, which is neither page-aligned
+ * nor a full page, so the mapping covers the containing 4K page instead.
+ */
+#define K3_EFUSE_MMIO_BASE		0xf0702000
+#define K3_EFUSE_MMIO_SIZE		0x1000
+#define K3_EFUSE_BASE			0xf0702800
+#define K3_EFUSE_SIZE			0x400
 
 #define UART_RBR_OFFSET		0x0
 #define UART_DLL_OFFSET		0x0

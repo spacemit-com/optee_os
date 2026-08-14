@@ -1,0 +1,171 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright (C) 2026 SpacemiT Tech. Co., Ltd.
+ *
+ * Brief   Read-only K3 GEU/eFuse driver.
+ *
+ * Mirrors the read path of the U-Boot driver
+ * (uboot-2022.10/drivers/misc/spacemit_k1x_efuse.c). The burn path is
+ * deliberately absent: fuses are programmed during manufacturing from U-Boot,
+ * and secure world only consumes them.
+ *
+ * Bank offsets below are *register* offsets. U-Boot's program_efuse() uses a
+ * different, flat struct efuse_data offset space (bank N at N * 32). The two
+ * must never be mixed: flat 0x120 is bank9 while register 0x124 is bank1.
+ */
+
+#include <io.h>
+#include <k3_ccu.h>
+#include <k3_efuse.h>
+#include <kernel/delay.h>
+#include <kernel/mutex.h>
+#include <mm/core_memprot.h>
+#include <platform_config.h>
+#include <string.h>
+#include <trace.h>
+
+#define GEU_CONFIG		0x004
+#define EFUSE_STATUS		0x184
+
+#define FUSE_READY		BIT(1)
+
+/* GEU_CONFIG values driving a fuse array reload. */
+#define GEU_CONFIG_RELOAD_REQ	0x0c424000
+#define GEU_CONFIG_RELOAD_GO	0x0c024000
+
+/* Settling time between the two GEU_CONFIG writes, per the U-Boot driver. */
+#define RELOAD_SETTLE_US	200000
+/* Upper bound on the FUSE_READY poll. */
+#define RELOAD_READY_US		3000000
+
+/*
+ * Per-bank register offsets. Note banks are not contiguous and not in index
+ * order: bank6 (0x164) sits between bank2 and bank7.
+ */
+static const uint16_t bank_offset[K3_EFUSE_BANK_COUNT] = {
+	0x104, 0x124, 0x144, 0x280, 0x2a0, 0x2c0,
+	0x164, 0x190, 0x200, 0x220, 0x240, 0x260,
+};
+
+static struct mutex efuse_mu = MUTEX_INITIALIZER;
+
+static uint8_t bank_cache[K3_EFUSE_BANK_COUNT][K3_EFUSE_BANK_BYTES];
+static uint32_t cached_status;
+static bool cache_valid;
+
+static vaddr_t efuse_base(void)
+{
+	static struct io_pa_va base = { .pa = K3_EFUSE_BASE };
+
+	return io_pa_or_va_secure(&base, K3_EFUSE_SIZE);
+}
+
+/*
+ * The eFuse block leaves reset through APMU_AES_CLK_RES_CTRL BIT(4)
+ * (RESET_AES_WTM), which is already covered by the single full-width TE200
+ * writer in k3_ccu.c. Reuse it rather than adding a second owner for that
+ * register: two writers would race by initcall order, and the TE200 entry
+ * writes all 32 bits.
+ */
+static TEE_Result efuse_clock_on(void)
+{
+	return k3_ccu_ensure(K3_CLK_TE200, NULL);
+}
+
+static TEE_Result efuse_reload(vaddr_t va)
+{
+	uint64_t deadline = 0;
+
+	io_write32(va + GEU_CONFIG, GEU_CONFIG_RELOAD_REQ);
+	udelay(RELOAD_SETTLE_US);
+	io_write32(va + GEU_CONFIG, GEU_CONFIG_RELOAD_GO);
+
+	deadline = timeout_init_us(RELOAD_READY_US);
+	while (!(io_read32(va + EFUSE_STATUS) & FUSE_READY))
+		if (timeout_elapsed(deadline)) {
+			if (io_read32(va + EFUSE_STATUS) & FUSE_READY)
+				break;
+			EMSG("eFuse reload timed out, status 0x%08"PRIx32,
+			     io_read32(va + EFUSE_STATUS));
+			return TEE_ERROR_BUSY;
+		}
+
+	return TEE_SUCCESS;
+}
+
+/* Caller holds efuse_mu. */
+static TEE_Result efuse_load_all(void)
+{
+	TEE_Result res = TEE_SUCCESS;
+	vaddr_t va = 0;
+	unsigned int bank = 0;
+	unsigned int word = 0;
+
+	if (cache_valid)
+		return TEE_SUCCESS;
+
+	res = efuse_clock_on();
+	if (res) {
+		EMSG("eFuse clock enable failed: 0x%08"PRIx32, res);
+		return res;
+	}
+
+	va = efuse_base();
+
+	res = efuse_reload(va);
+	if (res)
+		return res;
+
+	for (bank = 0; bank < K3_EFUSE_BANK_COUNT; bank++)
+		for (word = 0; word < K3_EFUSE_BANK_BYTES / 4; word++) {
+			uint32_t v = io_read32(va + bank_offset[bank] +
+					       word * 4);
+
+			/*
+			 * Fuse words are little-endian on the bus; store the
+			 * byte stream so a bank reads back in the same order
+			 * U-Boot burned it.
+			 */
+			memcpy(&bank_cache[bank][word * 4], &v, sizeof(v));
+		}
+
+	cached_status = io_read32(va + EFUSE_STATUS);
+	cache_valid = true;
+
+	return TEE_SUCCESS;
+}
+
+TEE_Result k3_efuse_read_bank(unsigned int bank,
+			      uint8_t buf[K3_EFUSE_BANK_BYTES])
+{
+	TEE_Result res = TEE_SUCCESS;
+
+	if (!buf)
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (bank >= K3_EFUSE_BANK_COUNT)
+		return TEE_ERROR_ITEM_NOT_FOUND;
+
+	mutex_lock(&efuse_mu);
+	res = efuse_load_all();
+	if (!res)
+		memcpy(buf, bank_cache[bank], K3_EFUSE_BANK_BYTES);
+	mutex_unlock(&efuse_mu);
+
+	return res;
+}
+
+TEE_Result k3_efuse_read_status(uint32_t *status)
+{
+	TEE_Result res = TEE_SUCCESS;
+
+	if (!status)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	mutex_lock(&efuse_mu);
+	res = efuse_load_all();
+	if (!res)
+		*status = cached_status;
+	mutex_unlock(&efuse_mu);
+
+	return res;
+}

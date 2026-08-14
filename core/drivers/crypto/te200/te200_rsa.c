@@ -232,11 +232,16 @@ static TEE_Result te200_rsa_encrypt(struct drvcrypt_rsa_ed *rsa_data)
 	if (!rsa_data->message.length || rsa_data->message.length > n_size)
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	if (!te200_rsa_size_supported(n_bits))
+	if (!te200_rsa_size_supported(n_bits)) {
+		CRYPTO_TRACE("RSA %zu bits: software, outside ACA range",
+			     n_bits);
 		return rsa_public_soft(key, rsa_data->message.data,
 				       rsa_data->message.length,
 				       rsa_data->cipher.data,
 				       &rsa_data->cipher.length, n_size);
+	}
+
+	CRYPTO_TRACE("RSA %zu bits: ACA", n_bits);
 
 	return rsa_public_aca(key, rsa_data->message.data,
 			      rsa_data->message.length, rsa_data->cipher.data,

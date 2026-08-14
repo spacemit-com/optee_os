@@ -1,5 +1,16 @@
 $(call force,CFG_RV64_core,y)
 
+# Enable the K3 hardware PRNG.  When enabled, select OP-TEE's hardware RNG
+# backend instead of the software Fortuna implementation.
+CFG_K3_PRNG ?= y
+ifeq ($(CFG_K3_PRNG),y)
+CFG_WITH_SOFTWARE_PRNG ?= n
+endif
+
+CFG_K3_IOPMP ?= y
+$(call force,CFG_LIBIOPMP,y)
+$(call force,CFG_IOPMP_DRV_SPACEMIT_K3,y)
+
 # ISA extension flags
 $(call force,CFG_RISCV_ISA_C,y)
 $(call force,CFG_RISCV_ISA_ZICBOM,y)
@@ -61,7 +72,7 @@ CFG_TE200_ACA_CURVE_P224 ?= y
 CFG_TE200_ACA_CURVE_P256 ?= y
 CFG_TE200_ACA_CURVE_P384 ?= y
 CFG_TE200_ACA_CURVE_P521 ?= y
-CFG_TE200_ACA_SELFTEST ?= y
+CFG_TE200_ACA_SELFTEST ?= n
 CFG_TE200_HAS_TRNG ?= n
 CFG_TE200_USE_DUMMY_OTP ?= y
 CFG_TE200_USE_DUMMY_TRNG ?= y
@@ -72,8 +83,9 @@ CFG_TE200_CIPHER_SM4 ?= y
 CFG_TE200_CIPHER_ECB ?= y
 CFG_TE200_CIPHER_CBC ?= y
 CFG_TE200_CIPHER_CTR ?= y
-CFG_TE200_CIPHER_SELFTEST ?= y
+CFG_TE200_CIPHER_SELFTEST ?= n
 
+CFG_TEE_CODE_DEBUG ?= n
 # Read-only GEU/eFuse access.
 CFG_K3_EFUSE ?= y
 

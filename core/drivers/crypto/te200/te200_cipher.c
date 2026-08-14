@@ -639,3 +639,412 @@ static struct drvcrypt_cipher te200_cipher_ops = {
 	.final = te200_cipher_final,
 	.copy_state = te200_cipher_copy_state,
 };
+
+#if defined(CFG_TE200_CIPHER_SELFTEST)
+/*
+ * Boot-time known-answer and state tests. These drive the same callbacks the
+ * framework will use, so a pass exercises the real hardware transaction path.
+ * Ciphertexts are NIST SP 800-38A for AES ECB/CBC/CTR; the AES-128 ECB and CBC
+ * values match the published vectors directly.
+ */
+#include "te200_cipher_vectors.h"
+
+struct te200_cipher_kat {
+	const char *name;
+	uint32_t algo;
+	const uint8_t *key;
+	size_t key_len;
+	bool use_iv;
+	const uint8_t *ct;
+};
+
+static const struct te200_cipher_kat te200_cipher_kats[] = {
+#if defined(CFG_TE200_CIPHER_AES)
+	{ "aes128-ecb", TEE_ALG_AES_ECB_NOPAD, kat_key16, 16, false,
+	  ct_aes128_ecb },
+	{ "aes128-cbc", TEE_ALG_AES_CBC_NOPAD, kat_key16, 16, true,
+	  ct_aes128_cbc },
+	{ "aes128-ctr", TEE_ALG_AES_CTR, kat_key16, 16, true, ct_aes128_ctr },
+	{ "aes256-ecb", TEE_ALG_AES_ECB_NOPAD, kat_key32, 32, false,
+	  ct_aes256_ecb },
+	{ "aes256-cbc", TEE_ALG_AES_CBC_NOPAD, kat_key32, 32, true,
+	  ct_aes256_cbc },
+	{ "aes256-ctr", TEE_ALG_AES_CTR, kat_key32, 32, true, ct_aes256_ctr },
+#endif
+#if defined(CFG_TE200_CIPHER_SM4)
+	{ "sm4-ecb", TEE_ALG_SM4_ECB_NOPAD, kat_key16, 16, false, ct_sm4_ecb },
+	{ "sm4-cbc", TEE_ALG_SM4_CBC_NOPAD, kat_key16, 16, true, ct_sm4_cbc },
+	{ "sm4-ctr", TEE_ALG_SM4_CTR, kat_key16, 16, true, ct_sm4_ctr },
+#endif
+};
+
+/* Allocate a context and run init() with this vector's key and IV. */
+static TEE_Result te200_cipher_kat_start(void **ctx,
+					 const struct te200_cipher_kat *k,
+					 bool encrypt)
+{
+	struct drvcrypt_cipher_init dinit = { };
+	TEE_Result res = TEE_SUCCESS;
+
+	res = te200_cipher_alloc_ctx(ctx, k->algo);
+	if (res)
+		return res;
+
+	dinit.ctx = *ctx;
+	dinit.encrypt = encrypt;
+	dinit.key1.data = (uint8_t *)k->key;
+	dinit.key1.length = k->key_len;
+	if (k->use_iv) {
+		dinit.iv.data = (uint8_t *)kat_iv;
+		dinit.iv.length = TE200_CIPHER_BLOCK;
+	}
+
+	return te200_cipher_init(&dinit);
+}
+
+/*
+ * Run one operation as a sequence of updates split at the given offsets. A
+ * zero-length split list means a single update over the whole buffer.
+ */
+static TEE_Result te200_cipher_run(const struct te200_cipher_kat *k,
+				   bool encrypt, const uint8_t *in,
+				   uint8_t *out, size_t len,
+				   const size_t *splits, size_t nsplits)
+{
+	struct drvcrypt_cipher_update dupdate = { };
+	void *ctx = NULL;
+	size_t off = 0;
+	size_t i = 0;
+	TEE_Result res = TEE_SUCCESS;
+
+	res = te200_cipher_kat_start(&ctx, k, encrypt);
+	if (res)
+		goto out;
+
+	for (i = 0; i <= nsplits; i++) {
+		size_t end = (i < nsplits) ? splits[i] : len;
+
+		if (end < off || end > len) {
+			res = TEE_ERROR_BAD_PARAMETERS;
+			goto out;
+		}
+		dupdate.ctx = ctx;
+		dupdate.encrypt = encrypt;
+		dupdate.last = (i == nsplits);
+		dupdate.src.data = (uint8_t *)in + off;
+		dupdate.src.length = end - off;
+		dupdate.dst.data = out + off;
+		dupdate.dst.length = end - off;
+		res = te200_cipher_update(&dupdate);
+		if (res)
+			goto out;
+		off = end;
+	}
+
+out:
+	te200_cipher_final(ctx);
+	te200_cipher_free_ctx(ctx);
+	return res;
+}
+
+static TEE_Result te200_cipher_kat_one(const struct te200_cipher_kat *k)
+{
+	uint8_t buf[sizeof(kat_pt)] = { };
+	const size_t half = sizeof(kat_pt) / 2;
+	bool ctr = k->algo == TEE_ALG_AES_CTR || k->algo == TEE_ALG_SM4_CTR;
+	TEE_Result res = TEE_SUCCESS;
+
+	/* Encrypt, single update */
+	res = te200_cipher_run(k, true, kat_pt, buf, sizeof(buf), NULL, 0);
+	if (res)
+		return res;
+	if (consttime_memcmp(buf, k->ct, sizeof(buf))) {
+		EMSG("TE200 cipher KAT %s: encrypt mismatch", k->name);
+		return TEE_ERROR_SECURITY;
+	}
+
+	/* Decrypt, single update */
+	memset(buf, 0, sizeof(buf));
+	res = te200_cipher_run(k, false, k->ct, buf, sizeof(buf), NULL, 0);
+	if (res)
+		return res;
+	if (consttime_memcmp(buf, kat_pt, sizeof(buf))) {
+		EMSG("TE200 cipher KAT %s: decrypt mismatch", k->name);
+		return TEE_ERROR_SECURITY;
+	}
+
+	/* Split encrypt at a block boundary must match the single update */
+	memset(buf, 0, sizeof(buf));
+	res = te200_cipher_run(k, true, kat_pt, buf, sizeof(buf), &half, 1);
+	if (res)
+		return res;
+	if (consttime_memcmp(buf, k->ct, sizeof(buf))) {
+		EMSG("TE200 cipher KAT %s: split encrypt mismatch", k->name);
+		return TEE_ERROR_SECURITY;
+	}
+
+	/* In-place encrypt, exercising src == dst DMA overlap */
+	memcpy(buf, kat_pt, sizeof(buf));
+	res = te200_cipher_run(k, true, buf, buf, sizeof(buf), NULL, 0);
+	if (res)
+		return res;
+	if (consttime_memcmp(buf, k->ct, sizeof(buf))) {
+		EMSG("TE200 cipher KAT %s: in-place encrypt mismatch", k->name);
+		return TEE_ERROR_SECURITY;
+	}
+
+	/* In-place decrypt: CBC must preserve the chain from the input */
+	res = te200_cipher_run(k, false, buf, buf, sizeof(buf), NULL, 0);
+	if (res)
+		return res;
+	if (consttime_memcmp(buf, kat_pt, sizeof(buf))) {
+		EMSG("TE200 cipher KAT %s: in-place decrypt mismatch", k->name);
+		return TEE_ERROR_SECURITY;
+	}
+
+	if (!ctr)
+		return TEE_SUCCESS;
+
+	/*
+	 * CTR is a stream mode: unaligned lengths and splits at non-block
+	 * offsets must still match a prefix of the aligned result.
+	 */
+	{
+		static const size_t odd[] = { 17, 31 };
+		static const size_t mid[] = { 7 };
+		size_t i = 0;
+
+		for (i = 0; i < ARRAY_SIZE(odd); i++) {
+			memset(buf, 0, sizeof(buf));
+			res = te200_cipher_run(k, true, kat_pt, buf, odd[i],
+					       NULL, 0);
+			if (res)
+				return res;
+			if (consttime_memcmp(buf, k->ct, odd[i])) {
+				EMSG("TE200 cipher KAT %s: CTR %zu mismatch",
+				     k->name, odd[i]);
+				return TEE_ERROR_SECURITY;
+			}
+		}
+
+		memset(buf, 0, sizeof(buf));
+		res = te200_cipher_run(k, true, kat_pt, buf, sizeof(buf),
+				       mid, 1);
+		if (res)
+			return res;
+		if (consttime_memcmp(buf, k->ct, sizeof(buf))) {
+			EMSG("TE200 cipher KAT %s: CTR mid-block split mismatch",
+			     k->name);
+			return TEE_ERROR_SECURITY;
+		}
+	}
+
+	return TEE_SUCCESS;
+}
+
+/*
+ * copy_state() must yield a context that continues the same stream. Both the
+ * source and the copy rebuild their own hardware transactions afterwards.
+ */
+static TEE_Result te200_cipher_test_copy_state(void)
+{
+	const struct te200_cipher_kat *k = &te200_cipher_kats[0];
+	struct drvcrypt_cipher_update dupdate = { };
+	uint8_t out[sizeof(kat_pt)] = { };
+	uint8_t copy_out[sizeof(kat_pt)] = { };
+	const size_t half = sizeof(kat_pt) / 2;
+	void *ctx = NULL;
+	void *dup = NULL;
+	TEE_Result res = TEE_SUCCESS;
+
+	res = te200_cipher_kat_start(&ctx, k, true);
+	if (res)
+		goto out_ctx;
+	res = te200_cipher_alloc_ctx(&dup, k->algo);
+	if (res)
+		goto out;
+
+	/* Process the first half, then fork the context */
+	dupdate.ctx = ctx;
+	dupdate.encrypt = true;
+	dupdate.src.data = (uint8_t *)kat_pt;
+	dupdate.src.length = half;
+	dupdate.dst.data = out;
+	dupdate.dst.length = half;
+	res = te200_cipher_update(&dupdate);
+	if (res)
+		goto out;
+
+	te200_cipher_copy_state(dup, ctx);
+	memcpy(copy_out, out, half);
+
+	/* Both contexts must produce the same remaining ciphertext */
+	dupdate.ctx = ctx;
+	dupdate.last = true;
+	dupdate.src.data = (uint8_t *)kat_pt + half;
+	dupdate.src.length = sizeof(kat_pt) - half;
+	dupdate.dst.data = out + half;
+	dupdate.dst.length = sizeof(kat_pt) - half;
+	res = te200_cipher_update(&dupdate);
+	if (res)
+		goto out;
+
+	dupdate.ctx = dup;
+	dupdate.dst.data = copy_out + half;
+	res = te200_cipher_update(&dupdate);
+	if (res)
+		goto out;
+
+	if (consttime_memcmp(out, k->ct, sizeof(out)) ||
+	    consttime_memcmp(copy_out, k->ct, sizeof(copy_out))) {
+		EMSG("TE200 cipher copy_state: stream mismatch");
+		res = TEE_ERROR_SECURITY;
+	}
+
+out:
+	te200_cipher_final(dup);
+	te200_cipher_free_ctx(dup);
+out_ctx:
+	te200_cipher_final(ctx);
+	te200_cipher_free_ctx(ctx);
+	return res;
+}
+
+/*
+ * Two contexts updated alternately must not disturb each other. Each update is
+ * an independent locked transaction, so interleaving is the case that would
+ * expose state leaking through the engine.
+ */
+static TEE_Result te200_cipher_test_interleave(void)
+{
+	const struct te200_cipher_kat *k = &te200_cipher_kats[0];
+	struct drvcrypt_cipher_update dupdate = { };
+	uint8_t out[2][sizeof(kat_pt)] = { };
+	const size_t step = TE200_CIPHER_BLOCK;
+	void *ctx[2] = { };
+	size_t off = 0;
+	size_t i = 0;
+	TEE_Result res = TEE_SUCCESS;
+
+	for (i = 0; i < 2; i++) {
+		res = te200_cipher_kat_start(&ctx[i], k, true);
+		if (res)
+			goto out;
+	}
+
+	for (off = 0; off < sizeof(kat_pt); off += step) {
+		for (i = 0; i < 2; i++) {
+			dupdate.ctx = ctx[i];
+			dupdate.encrypt = true;
+			dupdate.last = off + step >= sizeof(kat_pt);
+			dupdate.src.data = (uint8_t *)kat_pt + off;
+			dupdate.src.length = step;
+			dupdate.dst.data = out[i] + off;
+			dupdate.dst.length = step;
+			res = te200_cipher_update(&dupdate);
+			if (res)
+				goto out;
+		}
+	}
+
+	for (i = 0; i < 2; i++) {
+		if (consttime_memcmp(out[i], k->ct, sizeof(kat_pt))) {
+			EMSG("TE200 cipher interleave: context %zu mismatch", i);
+			res = TEE_ERROR_SECURITY;
+			goto out;
+		}
+	}
+
+out:
+	for (i = 0; i < 2; i++) {
+		if (ctx[i]) {
+			te200_cipher_final(ctx[i]);
+			te200_cipher_free_ctx(ctx[i]);
+		}
+	}
+	return res;
+}
+
+static TEE_Result te200_cipher_selftest(void)
+{
+	size_t i = 0;
+	TEE_Result res = TEE_SUCCESS;
+
+	/* No algorithm selected (AES and SM4 both off): nothing to test. */
+	if (!IS_ENABLED(CFG_TE200_CIPHER_AES) &&
+	    !IS_ENABLED(CFG_TE200_CIPHER_SM4)) {
+		EMSG("TE200 cipher selftest skipped: no algorithm selected");
+		return TEE_SUCCESS;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(te200_cipher_kats); i++) {
+		res = te200_cipher_kat_one(&te200_cipher_kats[i]);
+		if (res) {
+			EMSG("TE200 cipher selftest failed at %s: 0x%08x",
+			     te200_cipher_kats[i].name, res);
+			return res;
+		}
+	}
+
+	res = te200_cipher_test_copy_state();
+	if (res)
+		return res;
+
+	res = te200_cipher_test_interleave();
+	if (res)
+		return res;
+
+	IMSG("TE200 cipher selftest passed: %zu algorithms",
+	     ARRAY_SIZE(te200_cipher_kats));
+
+	return TEE_SUCCESS;
+}
+#else
+static TEE_Result te200_cipher_selftest(void)
+{
+	return TEE_SUCCESS;
+}
+#endif /* CFG_TE200_CIPHER_SELFTEST */
+
+TEE_Result te200_cipher_register(void)
+{
+	TEE_Result res = TEE_SUCCESS;
+
+	IMSG("TE200 cipher register: drv_cipher=%d selftest=%d",
+	     IS_ENABLED(CFG_CRYPTO_DRV_CIPHER),
+	     IS_ENABLED(CFG_TE200_CIPHER_SELFTEST));
+
+	if (!IS_ENABLED(CFG_CRYPTO_DRV_CIPHER)) {
+		IMSG("TE200 cipher register skipped: CFG_CRYPTO_DRV_CIPHER disabled");
+		return TEE_SUCCESS;
+	}
+
+	/* No algorithm selected (AES and SM4 both off): nothing to register. */
+	if (!IS_ENABLED(CFG_TE200_CIPHER_AES) &&
+	    !IS_ENABLED(CFG_TE200_CIPHER_SM4)) {
+		IMSG("TE200 cipher register skipped: no algorithm selected");
+		return TEE_SUCCESS;
+	}
+
+	/*
+	 * Run the tests before registering: a failing engine must not become
+	 * the system cipher provider, and the results are never recomputed in
+	 * software.
+	 */
+	res = te200_cipher_selftest();
+	if (res) {
+		EMSG("TE200 cipher selftest failed, not registering: 0x%08x",
+		     res);
+		return res;
+	}
+
+	res = drvcrypt_register_cipher(&te200_cipher_ops);
+	if (res) {
+		EMSG("TE200 cipher register failed: 0x%08x", res);
+		return res;
+	}
+	IMSG("TE200 cipher registered: AES%s ECB/CBC/CTR",
+	     IS_ENABLED(CFG_TE200_CIPHER_SM4) ? " and SM4" : "");
+
+	return TEE_SUCCESS;
+}

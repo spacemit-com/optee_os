@@ -226,13 +226,18 @@ TEE_Result te200_probe(void)
 		mutex_unlock(&te200_state_mu);
 		return TEE_SUCCESS;
 	}
-	te200_registered = true;
 	mutex_unlock(&te200_state_mu);
 
 	IMSG("TE200 base available");
 
 #if defined(CFG_TE200_HASH_DRV)
 	res = te200_hash_register();
+	if (res)
+		return res;
+#endif
+
+#if defined(CFG_TE200_CIPHER_DRV)
+	res = te200_cipher_register();
 	if (res)
 		return res;
 #endif

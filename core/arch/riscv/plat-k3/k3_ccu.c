@@ -31,6 +31,11 @@
 #define APBC_FNCLKSEL_SUART1		(0x1 << 4)
 #define PM_RTC_32K_EN			BIT(7)
 
+/* DCIU DMA system reset/clock controls. */
+#define DCIU_CTRL_ENABLE		BIT(0)
+
+register_phys_mem(MEM_AREA_IO_SEC, K3_DCIU_BASE, K3_DCIU_MAP_SIZE);
+
 static const struct k3_ccu_update sec_uart1_updates[] = {
 	{ .reg = APBC_UART1_CLK_RST,
 	  .val = APBC_APBCLK_EN | APBC_FNCLK_EN | APBC_FNCLKSEL_SUART1,
@@ -68,6 +73,44 @@ static const struct k3_ccu_update te200_updates[] = {
 	  .mask = GENMASK_32(31, 0) },
 };
 
+/*
+ * HSDMA must be running before its IOPMP checker is initialized/enabled.
+ * Keep the update order explicit: release the DMA system reset, ungate the
+ * clocks, then release its individual interfaces.  k3_ccu_ensure() preserves
+ * unrelated register bits
+ * and polls each write until the hardware reflects the requested state.
+ */
+static const struct k3_ccu_update hsdma_updates[] = {
+	{ .reg = K3_DCIU_DMASYS_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_SDMA_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_SDMA_CLK_EN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_CLK_EN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_S0_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_S1_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_A0_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_A1_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_A2_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_A3_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_A4_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_A5_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_A6_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+	{ .reg = K3_DCIU_DMASYS_A7_RSTN,
+	  .val = DCIU_CTRL_ENABLE, .mask = DCIU_CTRL_ENABLE },
+};
+
 static const struct k3_ccu_resource k3_ccu_resources[K3_CLK_COUNT] = {
 	[K3_CLK_SEC_UART1] = {
 		.updates = sec_uart1_updates,
@@ -88,6 +131,10 @@ static const struct k3_ccu_resource k3_ccu_resources[K3_CLK_COUNT] = {
 	[K3_CLK_TE200] = {
 		.updates = te200_updates,
 		.num_updates = ARRAY_SIZE(te200_updates),
+	},
+	[K3_CLK_HSDMA] = {
+		.updates = hsdma_updates,
+		.num_updates = ARRAY_SIZE(hsdma_updates),
 	},
 };
 

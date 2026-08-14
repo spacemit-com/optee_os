@@ -26,6 +26,7 @@ enum k3_clk_id {
 	K3_CLK_AIB,
 	K3_CLK_GPIO,
 	K3_CLK_TE200,
+	K3_CLK_HSDMA,
 	K3_CLK_COUNT,
 };
 

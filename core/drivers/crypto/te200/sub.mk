@@ -9,3 +9,4 @@ srcs-y += ce_lite/src/ce_config.c
 srcs-$(CFG_TE200_HASH_DRV) += ce_lite/src/ce_hash.c
 srcs-$(CFG_TE200_HASH_DRV) += te200_hash.c
 srcs-$(CFG_TE200_CIPHER_DRV) += ce_lite/src/ce_cipher.c
+srcs-$(CFG_TE200_CIPHER_DRV) += te200_cipher.c

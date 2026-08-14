@@ -64,14 +64,18 @@
  * encoding and would never call the CE Lite SSA layer, which additionally
  * depends on the CE hash engine.
  *
- * CE_LITE_RSASSA_SIGN and CE_LITE_BLINDING stay off because this port does not
- * build with them yet: ce_common.h is missing CE_RANDOM_RETRY_CNT, and
- * aca_op_mul()/aca_op_add() lack the 'error' label that OP_EXEC_ONE_CMD() jumps
- * to. Blinding needs no hardware RNG; ce_rsa_private() takes f_rng from the
- * caller.
+ * CE_LITE_RSASSA_SIGN enables ce_rsa_private(), the raw private primitive that
+ * carries the dominant RSA cost: d is modulus-wide where the public e is
+ * typically 17 bits. Its f_rng argument is caller-supplied, so no hardware RNG
+ * is involved.
+ *
+ * CE_LITE_BLINDING stays off, matching the vendor U-Boot configuration. Without
+ * it rsa_private_core() is a single ce_bn_exp_mod(); enabling it is a
+ * side-channel hardening decision to be taken on its own evidence.
  */
 #if defined(CFG_TE200_ACA_RSA)
 #define CE_LITE_RSASSA
+#define CE_LITE_RSASSA_SIGN
 #endif
 
 #if defined(CFG_TE200_RNG_DRV) && defined(CFG_TE200_HAS_TRNG)

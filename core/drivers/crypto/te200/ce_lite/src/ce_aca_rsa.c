@@ -318,8 +318,6 @@ end:
 
 TEE_Result ce_rsa_check_pubkey(const ce_rsa_context_t *ctx)
 {
-    TEE_Result ret = TEE_SUCCESS;
-
     if (NULL == ctx) {
         return TEE_ERROR_BAD_PARAMETERS;
     }

@@ -64,6 +64,12 @@ CFG_TEE_TA_LOG_LEVEL ?= 4
 CFG_IN_TREE_EARLY_TAS += trusted_keys/f04a0fe7-1f5d-4b9b-abf7-619b85b4ce8c
 CFG_TA_FLOAT_SUPPORT ?= n
 
+# Cache maintenance syscall for TAs flagged TA_FLAG_CACHE_MAINTENANCE,
+# backed by the Zicbom range helpers enabled above.
+CFG_CACHE_API ?= y
+
+CFG_TEE_CORE_EMBED_INTERNAL_TESTS ?= y
+
 # Memory layout flags
 CFG_TDDRAM_START ?= 0x171000000
 CFG_TDDRAM_SIZE  ?= 0x01000000

@@ -20,6 +20,9 @@ CFG_TE200_ACA_CURVE_P521 ?= n
 CFG_TE200_ACA_CURVE_SM2P256 ?= $(CFG_TE200_ACA_SM2DSA)
 CFG_TE200_ACA_SIGN ?= n
 CFG_TE200_ACA_SELFTEST ?= n
+# Deliberately breaks ECDSA verify to prove the result came from the ACA
+# engine. Never enable in a shipping build.
+CFG_TE200_ACA_FAULT_INJECT ?= n
 CFG_TE200_RNG_DRV ?= n
 
 ifeq ($(call cfg-one-enabled,CFG_TE200_ACA_RSA CFG_TE200_ACA_ECDSA CFG_TE200_ACA_SM2DSA),y)
@@ -39,6 +42,20 @@ ifneq ($(call cfg-one-enabled,CFG_TE200_ACA_CURVE_P192 CFG_TE200_ACA_CURVE_P224 
 			      CFG_TE200_ACA_CURVE_SM2P256),y)
 $(error TE200 ACA ECC enabled without any CFG_TE200_ACA_CURVE_* curve)
 endif
+endif
+
+# Enable ECDSA acceleration.
+#
+# TE200 accelerates verify only: sign, key generation, shared secret and
+# verify on unsupported curves are all delegated to the software ECC backend
+# saved at probe time. Without that backend the registered driver would be
+# incomplete, so require it at build time instead of discovering a NULL ops
+# pointer at probe. CFG_CRYPTO_ECC is only defaulted to y by core/crypto.mk
+# and is not implied by CFG_CRYPTO_DRV_ECC, so it must be forced explicitly.
+ifeq ($(CFG_TE200_ACA_ECDSA),y)
+$(call force,CFG_CRYPTO_ECC,y,Mandated by CFG_TE200_ACA_ECDSA)
+$(call force,CFG_CRYPTO_DRV_ECC,y,Mandated by CFG_TE200_ACA_ECDSA)
+$(call force,CFG_CRYPTO_DRV_ACIPHER,y,Mandated by CFG_TE200_ACA_ECDSA)
 endif
 
 # Enable RSA public acceleration. OP-TEE keeps ownership of the RSASSA

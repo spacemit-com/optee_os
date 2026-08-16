@@ -93,6 +93,10 @@
 #define CE_LITE_ASN1
 #endif
 
+#ifdef CFG_TE200_ACA_ECDSA
+#define CE_LITE_ECDSA
+#endif
+
 #if defined(CFG_TE200_ACA_CURVE_P192)
 #define CE_LITE_ECP_DP_SECP192R1
 #endif
@@ -100,7 +104,6 @@
 #if defined(CFG_TE200_ACA_CURVE_P224)
 #define CE_LITE_ECP_DP_SECP224R1
 #endif
-
 
 #if defined(CFG_TE200_ACA_CURVE_P256)
 #define CE_LITE_ECP_DP_SECP256R1

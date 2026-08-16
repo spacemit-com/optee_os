@@ -1900,6 +1900,7 @@ TEE_Result aca_op_shift_r(aca_op_t *op_a, int32_t shift_num)
     /* read result */
     sram_read_data(op_a->sram_addr, op_a->blk_num, op_a->data);
 
+error:
     op_release(op_a);
     op_check_res();
     return ret;

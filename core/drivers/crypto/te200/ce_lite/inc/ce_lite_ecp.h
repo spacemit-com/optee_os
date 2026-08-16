@@ -14,6 +14,7 @@
 #define __CE_LITE_ECP_H__
 
 #include "ce_lite_common.h"
+#include "ce_lite_bn.h"
 
 #ifdef __cplusplus
 extern "C" {

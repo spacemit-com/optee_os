@@ -29,6 +29,13 @@
  * across init/update/final, such as HASH, must use their own owner state.
  */
 static struct mutex te200_mu = MUTEX_INITIALIZER;
+/*
+ * te200_state_mu guards the one-time init/registration state flags
+ * (te200_initialized, te200_registered) and serializes te200_init_once() /
+ * te200_probe() registration. Lock order is always state_mu -> te200_mu,
+ * never the reverse: te200_probe_readonly() takes te200_mu while holding
+ * state_mu, but no path takes state_mu while holding te200_mu.
+ */
 static struct mutex te200_state_mu = MUTEX_INITIALIZER;
 static struct mutex te200_hash_owner_mu = MUTEX_INITIALIZER;
 /*
@@ -120,11 +127,16 @@ static void te200_log_cfg(uint32_t cfg1)
 static TEE_Result te200_validate_host(uint32_t cfg1)
 {
 	uint32_t host = CFG_TE200_HOST_ID;
-	uint32_t required = host + 1;
+	uint32_t required = 0;
 	uint32_t aca_hosts = 0;
 	uint32_t sca_hosts = 0;
 	uint32_t hash_hosts = 0;
 	uint32_t rn_pool_hosts = 0;
+
+	/* host_num fields are 2 bits wide, so at most 4 host slots exist */
+	_Static_assert(CFG_TE200_HOST_ID < 4,
+		       "CFG_TE200_HOST_ID exceeds the 2-bit host_num field");
+	required = host + 1;
 
 	aca_hosts = te200_host_num(cfg1, TE200_TOP_STAT_CFG1_ACA_HOST_NUM_SHIFT,
 				       TE200_TOP_STAT_CFG1_ACA_HOST_NUM_MASK);
@@ -197,6 +209,9 @@ TEE_Result te200_init_once(void)
 	if (res)
 		goto out;
 
+	/* ce_drv_init() does unlocked MMIO reads; safe here because init is
+	 * serialized by te200_state_mu (held above) and runs once from the
+	 * initcall before any concurrent access is possible. */
 	res = ce_drv_init();
 	if (res)
 		goto out;
@@ -258,7 +273,12 @@ TEE_Result te200_probe(void)
 		return res;
 #endif
 
-#if defined(CFG_TE200_ACA_ECDSA)
+	/*
+	 * One ECC backend serves both ECDSA and SM2-DSA, so register it when
+	 * either is enabled. Gating on ECDSA alone left an SM2-only build with
+	 * no caller, and --gc-sections then dropped the whole ECC/BN chain.
+	 */
+#if defined(CFG_TE200_ACA_ECDSA) || defined(CFG_TE200_ACA_SM2DSA)
 	res = te200_ecc_register();
 	if (res)
 		return res;
@@ -319,7 +339,7 @@ te200_plat_set_dma_addr_high(enum te200_dma_engine engine __unused,
 			     enum te200_dma_direction dir __unused,
 			     paddr_t pa)
 {
-	if (pa >> 32)
+	if ((uint64_t)pa >> 32)
 		return TEE_ERROR_NOT_IMPLEMENTED;
 
 	return TEE_SUCCESS;
@@ -344,8 +364,12 @@ TEE_Result te200_dma_addr_prepare(enum te200_dma_engine engine,
 		return TEE_ERROR_BAD_PARAMETERS;
 	if (len && ADD_OVERFLOW(pa, len - 1, &end))
 		return TEE_ERROR_BAD_PARAMETERS;
-	if ((pa >> 32) != (end >> 32))
-		return TEE_ERROR_BAD_PARAMETERS;
+	/* Crossing a 4GiB boundary cannot be represented by the hardware's
+	 * high-address routing, so report it as unsupported rather than a hard
+	 * parameter error: callers fall back to software only on
+	 * NOT_IMPLEMENTED. */
+	if (((uint64_t)pa >> 32) != ((uint64_t)end >> 32))
+		return TEE_ERROR_NOT_IMPLEMENTED;
 
 	res = te200_plat_set_dma_addr_high(engine, dir, pa);
 	if (res)

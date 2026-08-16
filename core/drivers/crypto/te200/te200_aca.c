@@ -10,6 +10,7 @@
 #include "ce_lite/inc/ce_lite_common.h"
 #include "ce_lite/inc/ce_lite_ecp.h"
 #include "ce_lite/inc/ce_lite_ecdsa.h"
+#include "ce_lite/inc/ce_lite_sm2dsa.h"
 #include "ce_lite/src/ce_aca.h"
 #include "ce_lite/src/ce_aca_internal.h"
 #include "te200.h"
@@ -582,6 +583,146 @@ static TEE_Result te200_ecdsa_selftest(void)
 	return TEE_SUCCESS;
 }
 #endif /* CE_LITE_ECDSA */
+
+#if defined(CE_LITE_SM2DSA)
+/*
+ * GM/T 0003 part 5 A.2 SM2 vector, from the same regression_4000_data.h that
+ * xtest uses. That file stores ZA || M, while verify consumes
+ * e = SM3(ZA || M), so the digest below is that hash precomputed: the selftest
+ * needs no hash engine, and the value was cross-checked against the digest
+ * published in A.2. sig is the raw r || s pair.
+ */
+static const uint8_t sm2_digest[] = {
+	0xF0, 0xB4, 0x3E, 0x94, 0xBA, 0x45, 0xAC, 0xCA, 0xAC, 0xE6, 0x92, 0xED,
+	0x53, 0x43, 0x82, 0xEB, 0x17, 0xE6, 0xAB, 0x5A, 0x19, 0xCE, 0x7B, 0x31,
+	0xF4, 0x48, 0x6F, 0xDF, 0xC0, 0xD2, 0x86, 0x40,
+};
+static const uint8_t sm2_qx[] = {
+	0x09, 0xF9, 0xDF, 0x31, 0x1E, 0x54, 0x21, 0xA1, 0x50, 0xDD, 0x7D, 0x16,
+	0x1E, 0x4B, 0xC5, 0xC6, 0x72, 0x17, 0x9F, 0xAD, 0x18, 0x33, 0xFC, 0x07,
+	0x6B, 0xB0, 0x8F, 0xF3, 0x56, 0xF3, 0x50, 0x20,
+};
+static const uint8_t sm2_qy[] = {
+	0xCC, 0xEA, 0x49, 0x0C, 0xE2, 0x67, 0x75, 0xA5, 0x2D, 0xC6, 0xEA, 0x71,
+	0x8C, 0xC1, 0xAA, 0x60, 0x0A, 0xED, 0x05, 0xFB, 0xF3, 0x5E, 0x08, 0x4A,
+	0x66, 0x32, 0xF6, 0x07, 0x2D, 0xA9, 0xAD, 0x13,
+};
+static const uint8_t sm2_sig[] = {
+	0xF5, 0xA0, 0x3B, 0x06, 0x48, 0xD2, 0xC4, 0x63, 0x0E, 0xEA, 0xC5, 0x13,
+	0xE1, 0xBB, 0x81, 0xA1, 0x59, 0x44, 0xDA, 0x38, 0x27, 0xD5, 0xB7, 0x41,
+	0x43, 0xAC, 0x7E, 0xAC, 0xEE, 0xE7, 0x20, 0xB3,
+	0xB1, 0xB6, 0xAA, 0x29, 0xDF, 0x21, 0x2F, 0xD8, 0x76, 0x31, 0x82, 0xBC,
+	0x0D, 0x42, 0x1C, 0xA1, 0xBB, 0x90, 0x38, 0xFD, 0x1F, 0x7F, 0x42, 0xD4,
+	0x84, 0x0B, 0x69, 0xC4, 0x85, 0xBB, 0xC1, 0xAA,
+};
+
+/*
+ * Assert both directions, so neither an engine that always passes nor one that
+ * always fails can survive: the published signature must be accepted, and each
+ * of r, s and e perturbed by one bit must be refused. ce_sm2dsa_verify() is
+ * called directly, bypassing drvcrypt, so software cannot answer for it.
+ */
+static TEE_Result te200_sm2dsa_selftest(void)
+{
+	const size_t coord_len = sizeof(sm2_qx);
+	static const uint8_t one[] = { 0x01 };
+	uint8_t tampered[sizeof(sm2_digest)] = { 0 };
+	ce_ecp_point_t Q = { 0 };
+	ce_bn_t r = { 0 };
+	ce_bn_t s = { 0 };
+	TEE_Result ret = TEE_SUCCESS;
+	bool reopened = false;
+	size_t i = 0;
+
+	ret = te200_begin_access(&reopened);
+	if (ret)
+		return ret;
+	te200_aca_owner_lock();
+
+	IMSG("TE200 ACA/SM2-DSA selftest: expecting three refused perturbations");
+
+	ret = ce_ecp_point_init(&Q);
+	if (ret)
+		goto out;
+	ret = ce_bn_init(&r);
+	if (ret)
+		goto out;
+	ret = ce_bn_init(&s);
+	if (ret)
+		goto out;
+
+	ret = ce_bn_import(&Q.X, sm2_qx, coord_len);
+	if (ret)
+		goto out;
+	ret = ce_bn_import(&Q.Y, sm2_qy, coord_len);
+	if (ret)
+		goto out;
+	ret = ce_bn_import(&Q.Z, one, sizeof(one));
+	if (ret)
+		goto out;
+
+	ret = ce_bn_import(&r, sm2_sig, coord_len);
+	if (ret)
+		goto out;
+	ret = ce_bn_import(&s, sm2_sig + coord_len, coord_len);
+	if (ret)
+		goto out;
+
+	ret = ce_sm2dsa_verify(sm2_digest, sizeof(sm2_digest), &Q, &r, &s);
+	if (ret) {
+		EMSG("TE200 ACA/SM2-DSA: good signature rejected: 0x%08x", ret);
+		goto out;
+	}
+
+	/*
+	 * Flip the low bit of r, then s, then e. All three inputs are rebuilt
+	 * from the pristine vector every round, so one perturbation is never
+	 * masked by the previous one.
+	 */
+	for (i = 0; i < 3; i++) {
+		static const char * const what[] = { "r", "s", "e" };
+		uint8_t bad_r[sizeof(sm2_qx)] = { 0 };
+		uint8_t bad_s[sizeof(sm2_qx)] = { 0 };
+
+		memcpy(bad_r, sm2_sig, coord_len);
+		memcpy(bad_s, sm2_sig + coord_len, coord_len);
+		memcpy(tampered, sm2_digest, sizeof(tampered));
+		if (i == 0)
+			bad_r[coord_len - 1] ^= 0x01;
+		else if (i == 1)
+			bad_s[coord_len - 1] ^= 0x01;
+		else
+			tampered[sizeof(tampered) - 1] ^= 0x01;
+
+		ret = ce_bn_import(&r, bad_r, coord_len);
+		if (!ret)
+			ret = ce_bn_import(&s, bad_s, coord_len);
+		if (ret)
+			goto out;
+
+		ret = ce_sm2dsa_verify(tampered, sizeof(tampered), &Q, &r, &s);
+		if (ret != TEE_ERROR_SIGNATURE_INVALID) {
+			EMSG("TE200 ACA/SM2-DSA: tampered %s not refused: 0x%08x",
+			     what[i], ret);
+			ret = TEE_ERROR_GENERIC;
+			goto out;
+		}
+	}
+	ret = TEE_SUCCESS;
+
+out:
+	ce_bn_free(&s);
+	ce_bn_free(&r);
+	ce_ecp_point_free(&Q);
+	te200_aca_owner_unlock();
+	te200_end_access();
+
+	if (!ret)
+		IMSG("TE200 ACA/SM2-DSA selftest passed");
+
+	return ret;
+}
+#endif /* CE_LITE_SM2DSA */
 #endif
 
 TEE_Result te200_aca_register(void)
@@ -607,6 +748,13 @@ TEE_Result te200_aca_register(void)
 		res = te200_ecdsa_selftest();
 		if (res)
 			EMSG("TE200 ACA/ECDSA selftest failed: 0x%08x", res);
+	}
+#endif
+#if defined(CE_LITE_SM2DSA)
+	if (!res) {
+		res = te200_sm2dsa_selftest();
+		if (res)
+			EMSG("TE200 ACA/SM2-DSA selftest failed: 0x%08x", res);
 	}
 #endif
 #else

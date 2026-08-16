@@ -6,7 +6,6 @@ CFG_CRYPTO_DRIVER_DEBUG ?= $(CFG_TE200_CE_LITE_DEBUG)
 
 CFG_TE200_HASH_DRV ?= n
 CFG_TE200_CIPHER_DRV ?= n
-CFG_TE200_ACA_DRV ?= n
 CFG_TE200_ACA_RSA ?= n
 CFG_TE200_ACA_ECDSA ?= n
 CFG_TE200_ACA_SM2DSA ?= n
@@ -15,8 +14,12 @@ CFG_TE200_ACA_CURVE_P224 ?= n
 CFG_TE200_ACA_CURVE_P256 ?= n
 CFG_TE200_ACA_CURVE_P384 ?= n
 CFG_TE200_ACA_CURVE_P521 ?= n
-# Defaulted below rather than here: SM2-DSA forces this curve on, and a `?= n`
-# recorded first would make that force a conflicting-value error.
+# Derived rather than defaulted to n: each is forced on below by a switch that
+# implies it, and a `?= n` recorded first would turn that force into a
+# conflicting-value error.
+CFG_TE200_ACA_DRV ?= $(call cfg-one-enabled,CFG_TE200_ACA_RSA \
+					    CFG_TE200_ACA_ECDSA \
+					    CFG_TE200_ACA_SM2DSA)
 CFG_TE200_ACA_CURVE_SM2P256 ?= $(CFG_TE200_ACA_SM2DSA)
 CFG_TE200_ACA_SIGN ?= n
 CFG_TE200_ACA_SELFTEST ?= n
@@ -56,6 +59,19 @@ ifeq ($(CFG_TE200_ACA_ECDSA),y)
 $(call force,CFG_CRYPTO_ECC,y,Mandated by CFG_TE200_ACA_ECDSA)
 $(call force,CFG_CRYPTO_DRV_ECC,y,Mandated by CFG_TE200_ACA_ECDSA)
 $(call force,CFG_CRYPTO_DRV_ACIPHER,y,Mandated by CFG_TE200_ACA_ECDSA)
+endif
+
+# Enable SM2-DSA acceleration. Registering the ECC backend takes over every ECC
+# algorithm, so SM2-DSA verify must be able to hand SM2 sign and the SM2 PKE/KEP
+# operations back to software. CFG_CRYPTO_SM2_DSA is what makes
+# crypto_asym_get_ecc_public_ops(TEE_TYPE_SM2_DSA_PUBLIC_KEY) return a usable
+# backend, so require it here rather than registering a backend that cannot
+# delegate.
+ifeq ($(CFG_TE200_ACA_SM2DSA),y)
+$(call force,CFG_CRYPTO_ECC,y,Mandated by CFG_TE200_ACA_SM2DSA)
+$(call force,CFG_CRYPTO_DRV_ECC,y,Mandated by CFG_TE200_ACA_SM2DSA)
+$(call force,CFG_CRYPTO_DRV_ACIPHER,y,Mandated by CFG_TE200_ACA_SM2DSA)
+$(call force,CFG_CRYPTO_SM2_DSA,y,Mandated by CFG_TE200_ACA_SM2DSA)
 endif
 
 # Enable RSA public acceleration. OP-TEE keeps ownership of the RSASSA

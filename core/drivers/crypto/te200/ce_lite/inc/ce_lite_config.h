@@ -16,6 +16,12 @@
 #define CE_LITE_HASH
 #endif
 
+/*
+ * The per-algorithm HASH flags are deliberately *not* nested under
+ * CE_LITE_HASH: they also gate the digest-size/OID tables in the ACA layer
+ * (ce_aca_internal.h ce_md_size(), ce_aca_rsa.c) for ECDSA/SM2/RSA hash
+ * selection, which is independent of whether the HASH engine is compiled in.
+ */
 #if defined(CFG_TE200_HASH_SHA1)
 #define CE_LITE_SHA1
 #endif
@@ -97,6 +103,16 @@
 #define CE_LITE_ECDSA
 #endif
 
+/*
+ * Verify only. CE_LITE_SM2DSA_SIGN stays off with ECDSA signing for the same
+ * reason: ce_aca_sm2dsa.c references the CE_RANDOM_RETRY_CNT this port dropped.
+ * ZA is not computed here: OP-TEE hands the driver a digest that
+ * already is e = SM3(ZA || M).
+ */
+#ifdef CFG_TE200_ACA_SM2DSA
+#define CE_LITE_SM2DSA
+#endif
+
 #if defined(CFG_TE200_ACA_CURVE_P192)
 #define CE_LITE_ECP_DP_SECP192R1
 #endif
@@ -130,7 +146,7 @@
 #endif
 
 #if defined(CFG_TE200_USE_DUMMY_TRNG)
-#define ASR_DUMMY_TRNG
+#define CE_LITE_TRNG_DUMMY
 #endif
 
 #endif /* CE_LITE_CONFIG_H */

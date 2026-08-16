@@ -52,6 +52,16 @@ CFG_TE200_HOST_ID ?= 0
 # and have no effect while it is n; flip it back to y (and restore the
 # per-algorithm switches) to re-enable the hardware HASH engine.
 CFG_TE200_HASH_DRV ?= n
+CFG_TE200_HAS_ACA ?= y
+CFG_TE200_ACA_RSA ?= y
+CFG_TE200_ACA_ECDSA ?= y
+CFG_TE200_ACA_SM2DSA ?= y
+CFG_TE200_ACA_CURVE_P192 ?= y
+CFG_TE200_ACA_CURVE_P224 ?= y
+CFG_TE200_ACA_CURVE_P256 ?= y
+CFG_TE200_ACA_CURVE_P384 ?= y
+CFG_TE200_ACA_CURVE_P521 ?= y
+CFG_TE200_ACA_SELFTEST ?= y
 CFG_TE200_HAS_TRNG ?= n
 CFG_TE200_USE_DUMMY_OTP ?= y
 CFG_TE200_USE_DUMMY_TRNG ?= y

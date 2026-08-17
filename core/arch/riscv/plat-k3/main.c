@@ -11,6 +11,7 @@
 #include <console.h>
 #include <initcall.h>
 #include <io.h>
+#include <kernel/panic.h>
 #include <k3_ccu.h>
 #include <util.h>
 
@@ -129,11 +130,29 @@ static void k3_secure_uart1_init(void)
 static struct ns16550_data console_data;
 static void k3_console_resources_init(void)
 {
-	k3_ccu_enable(K3_CLK_SEC_UART1);
-	k3_ccu_enable(K3_CLK_AIB);
-	k3_ccu_enable(K3_CLK_GPIO);
-	k3_iopwr_set(IOPRWDOM_AIB_GPIO5_IO_REG_K3, IO_PWR_DOMAIN_1V8EN);
-	k3_pinctrl_apply_state(K3_PINCTRL_STATE_SEC_UART1);
+	TEE_Result res = TEE_SUCCESS;
+
+	res = k3_ccu_enable(K3_CLK_SEC_UART1);
+	if (res) {
+		EMSG("Failed to enable UART1 clock: 0x%x", res);
+		panic();
+	}
+
+	res = k3_ccu_enable(K3_CLK_AIB);
+	if (res)
+		EMSG("Warning: Failed to enable AIB clock: 0x%x", res);
+
+	res = k3_ccu_enable(K3_CLK_GPIO);
+	if (res)
+		EMSG("Warning: Failed to enable GPIO clock: 0x%x", res);
+
+	res = k3_iopwr_set(IOPRWDOM_AIB_GPIO5_IO_REG_K3, IO_PWR_DOMAIN_1V8EN);
+	if (res)
+		EMSG("Warning: Failed to set AIB GPIO5 IO power: 0x%x", res);
+
+	res = k3_pinctrl_apply_state(K3_PINCTRL_STATE_SEC_UART1);
+	if (res)
+		EMSG("Warning: Failed to apply UART1 pin state: 0x%x", res);
 }
 
 void plat_console_init(void)

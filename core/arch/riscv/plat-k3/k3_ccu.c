@@ -3,6 +3,8 @@
  * Copyright (C) 2025 SpacemiT Tech. Co., Ltd.
  */
 
+#include <io.h>
+#include <mm/core_memprot.h>
 #include <k3_ccu.h>
 #include <k3_regmap.h>
 #include <platform_config.h>
@@ -30,8 +32,10 @@
 #define PM_RTC_32K_EN			BIT(7)
 
 static const struct k3_ccu_update sec_uart1_updates[] = {
-	{ .reg = APBC_UART1_CLK_RST, .val = BIT(0) | BIT(1) | (0x1 << 4),
-	  .mask = BIT(0) | BIT(1) | BIT(2) | GENMASK_32(6, 4) },
+	{ .reg = APBC_UART1_CLK_RST,
+	  .val = APBC_APBCLK_EN | APBC_FNCLK_EN | APBC_FNCLKSEL_SUART1,
+	  .mask = APBC_APBCLK_EN | APBC_FNCLK_EN | APBC_RST_EN |
+		  APBC_FNCLKSEL_MASK },
 };
 
 static const struct k3_ccu_update sec_rtc_updates[] = {
@@ -42,17 +46,24 @@ static const struct k3_ccu_update sec_rtc_updates[] = {
 };
 
 static const struct k3_ccu_update aib_updates[] = {
-	{ .reg = APBC_AIB_CLK_RST, .val = BIT(0) | BIT(1),
-	  .mask = BIT(0) | BIT(1) | BIT(2) },
+	{ .reg = APBC_AIB_CLK_RST, .val = APBC_APBCLK_EN | APBC_FNCLK_EN,
+	  .mask = APBC_APBCLK_EN | APBC_FNCLK_EN | APBC_RST_EN },
 };
 
 static const struct k3_ccu_update gpio_updates[] = {
-	{ .reg = APBC_GPIO_CLK_RST, .val = BIT(0) | BIT(1),
-	  .mask = BIT(0) | BIT(1) | BIT(2) },
+	{ .reg = APBC_GPIO_CLK_RST, .val = APBC_APBCLK_EN | APBC_FNCLK_EN,
+	  .mask = APBC_APBCLK_EN | APBC_FNCLK_EN | APBC_RST_EN },
 };
 
 static const struct k3_ccu_update te200_updates[] = {
 	{ .reg = PMUMAIN_ACGR, .val = BIT(5), .mask = BIT(5) },
+	/*
+	 * APMU_AES_CLK_RES_CTRL is a vendor golden value: it programs the AES
+	 * clock mux (BIT(6)), gate (BIT(5)) and the surrounding reset/divider
+	 * fields in one write. The fields are not documented individually, so
+	 * the whole 32-bit register is written wholesale rather than narrowing
+	 * the mask to a guessed subset.
+	 */
 	{ .reg = PMU_AES_CLK_RES_CTRL, .val = 0x1cff003f,
 	  .mask = GENMASK_32(31, 0) },
 };
@@ -82,24 +93,45 @@ static const struct k3_ccu_resource k3_ccu_resources[K3_CLK_COUNT] = {
 
 TEE_Result k3_ccu_enable(enum k3_clk_id id)
 {
+	return k3_ccu_ensure(id, NULL);
+}
+
+TEE_Result k3_ccu_ensure(enum k3_clk_id id, bool *changed)
+{
 	const struct k3_ccu_resource *res;
 	size_t n;
 
 	if ((int)id < 0 || id >= K3_CLK_COUNT)
 		return TEE_ERROR_BAD_PARAMETERS;
 
+	if (changed)
+		*changed = false;
+
 	res = &k3_ccu_resources[id];
 	if (!res->updates || !res->num_updates)
 		return TEE_ERROR_NOT_SUPPORTED;
 
 	for (n = 0; n < res->num_updates; n++) {
-		TEE_Result ret;
+		struct io_pa_va base = { .pa = res->updates[n].reg };
+		vaddr_t va = io_pa_or_va(&base, 4);
+		uint32_t cur;
 
-		ret = k3_regmap_update(res->updates[n].reg, 4,
-				       res->updates[n].val,
-				       res->updates[n].mask);
-		if (ret)
-			return ret;
+		if (!va)
+			return TEE_ERROR_GENERIC;
+		cur = io_read32(va);
+		if ((cur & res->updates[n].mask) ==
+		    (res->updates[n].val & res->updates[n].mask))
+			continue;
+
+		io_clrsetbits32(va, res->updates[n].mask, res->updates[n].val);
+		if (changed)
+			*changed = true;
+		if (IO_READ32_POLL_TIMEOUT(va, cur,
+			(cur & res->updates[n].mask) ==
+			(res->updates[n].val & res->updates[n].mask),
+			K3_CCU_UPDATE_POLL_DELAY_US,
+			K3_CCU_UPDATE_POLL_TIMEOUT_US))
+			return TEE_ERROR_GENERIC;
 	}
 
 	return TEE_SUCCESS;

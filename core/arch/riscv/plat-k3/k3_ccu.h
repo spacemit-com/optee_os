@@ -30,5 +30,6 @@ enum k3_clk_id {
 };
 
 TEE_Result k3_ccu_enable(enum k3_clk_id id);
+TEE_Result k3_ccu_ensure(enum k3_clk_id id, bool *changed);
 
 #endif /* K3_CCU_H */

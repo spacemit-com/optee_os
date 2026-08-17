@@ -16,9 +16,6 @@
 #include <util.h>
 
 #include "ce_lite/src/ce_common.h"
-#if defined(CFG_TE200_HASH_DRV)
-#include "ce_lite/src/ce_hash.h"
-#endif
 #include "te200.h"
 #include "te200_pal.h"
 #include "te200_regs.h"
@@ -51,6 +48,26 @@ static TEE_Result te200_map(void)
 	te200_base = (vaddr_t)va;
 	te200_set_ce_base(te200_base);
 	return TEE_SUCCESS;
+}
+
+TEE_Result __weak te200_plat_ensure_clocks(bool *reopened __unused)
+{
+#if defined(CFG_TE200_PLATFORM_ENABLE_CLOCKS)
+	return TEE_ERROR_NOT_IMPLEMENTED;
+#else
+	if (reopened)
+		*reopened = false;
+	return TEE_SUCCESS;
+#endif
+}
+
+TEE_Result te200_begin_access(bool *reopened)
+{
+	return te200_plat_ensure_clocks(reopened);
+}
+
+void te200_end_access(void)
+{
 }
 
 static uint32_t te200_top_read(uint32_t ofs)
@@ -133,6 +150,10 @@ TEE_Result te200_probe_readonly(void)
 	if (res)
 		return res;
 
+	res = te200_begin_access(NULL);
+	if (res)
+		return res;
+
 	version = te200_top_read(TE200_TOP_STAT_VER);
 	cfg1 = te200_top_read(TE200_TOP_STAT_CFG1);
 	clock_ctl = te200_top_read(TE200_TOP_CTL_CLOCK_CTL);
@@ -140,12 +161,14 @@ TEE_Result te200_probe_readonly(void)
 
 	res = te200_validate_host(cfg1);
 	if (res)
-		return res;
+		goto out;
 
 	DMSG("TE200 version=0x%08x cfg1=0x%08x clock=0x%08x reset=0x%08x",
 	     version, cfg1, clock_ctl, reset_ctl);
 	te200_log_cfg(cfg1);
-	return TEE_SUCCESS;
+out:
+	te200_end_access();
+	return res;
 }
 
 TEE_Result te200_init_once(void)
@@ -164,15 +187,6 @@ TEE_Result te200_init_once(void)
 	if (res)
 		goto out;
 
-#if defined(CFG_TE200_HASH_DRV)
-	res = hash_engine_init();
-	if (res) {
-		EMSG("TE200 HASH engine init failed: 0x%08x", res);
-		goto out;
-	}
-	IMSG("TE200 HASH engine initialized");
-#endif
-
 	te200_initialized = true;
 	IMSG("TE200 base initialized");
 
@@ -184,6 +198,12 @@ out:
 TEE_Result te200_probe(void)
 {
 	TEE_Result res = TEE_SUCCESS;
+
+	res = te200_plat_validate_dma_window();
+	if (res) {
+		EMSG("TE200 DMA window validation failed: 0x%08x", res);
+		return res;
+	}
 
 	res = te200_init_once();
 	if (res) {

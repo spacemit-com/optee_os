@@ -25,6 +25,9 @@ enum te200_dma_direction {
 TEE_Result te200_init_once(void);
 TEE_Result te200_probe(void);
 TEE_Result te200_probe_readonly(void);
+TEE_Result te200_begin_access(bool *reopened);
+void te200_end_access(void);
+TEE_Result te200_plat_ensure_clocks(bool *reopened);
 TEE_Result te200_va2pa_contig(const void *va, size_t len, paddr_t *pa);
 TEE_Result te200_dma_addr_prepare(enum te200_dma_engine engine,
 				  enum te200_dma_direction dir,

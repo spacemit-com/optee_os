@@ -21,6 +21,7 @@
 
 #include "ce_lite/inc/ce_lite_hash.h"
 #include "ce_lite/src/ce_common.h"
+#include "ce_lite/src/ce_hash.h"
 #include "te200.h"
 
 #define TE200_HASH_DMA_ALIGN OSAL_CACHE_LINE_SIZE
@@ -644,17 +645,35 @@ static TEE_Result te200_hash_init(struct crypto_hash_ctx *ctx)
 	}
 	hash->hw_owned = true;
 
+#if defined(CFG_TE200_PLATFORM_ENABLE_CLOCKS)
+	{
+		bool reopened = false;
+
+		res = te200_begin_access(&reopened);
+		if (res)
+			goto err;
+		te200_end_access();
+		if (reopened) {
+			res = hash_engine_reset();
+			if (res)
+				goto err;
+		}
+	}
+#endif
+
 	res = ce_dgst_init(&hash->ce_ctx, hash->ce_algo);
 	if (!res)
 		res = ce_dgst_start(&hash->ce_ctx);
 
-	if (res) {
-		te200_hash_free_hw(hash);
-		return res;
-	}
+	if (res)
+		goto err;
 
 	hash->started = true;
 	return TEE_SUCCESS;
+
+err:
+	te200_hash_free_hw(hash);
+	return res;
 }
 
 static TEE_Result te200_hash_update(struct crypto_hash_ctx *ctx,
@@ -916,6 +935,7 @@ TEE_Result te200_hash_register(void)
 	if (res) {
 		te200_hash_selftest_failed = true;
 		EMSG("TE200 hash selftest failed: 0x%08x", res);
+		res = TEE_SUCCESS;
 	} else {
 		IMSG("TE200 hash selftest passed");
 	}

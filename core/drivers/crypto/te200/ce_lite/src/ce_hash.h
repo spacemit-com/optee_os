@@ -52,13 +52,13 @@ typedef struct hash_info {
 #define HASH_STAT_REG_QUEUE_AVAIL_SLOTS_WIDTH   (0x07U)
 
 /* The offset of hash_intr_stat of target host */
-#define HASH_INTR_STAT_REG      (HASH_OFS + 0x0C)
+#define HASH_INTR_STAT_REG      (HASH_OFS + 0x0CU)
 
 /* The offset of hash_intr_msk of target host */
-#define HASH_INTR_MSK_REG       (HASH_OFS + 0x10)
+#define HASH_INTR_MSK_REG       (HASH_OFS + 0x10U)
 
 /* The offset of hash_suspend_msk of target host */
-#define HASH_SUSPEND_MSK_REGS   (HASH_OFS + 0x14)
+#define HASH_SUSPEND_MSK_REGS   (HASH_OFS + 0x14U)
 
 #define CTL_RUN (1U << 0)
 
@@ -67,6 +67,9 @@ typedef struct hash_info {
 
 /* maximum block size */
 #define MAX_BLOCK_SIZE (64U)
+
+_Static_assert(MAX_BLOCK_SIZE >= CE_MAX_HASH_BLOCK,
+	       "hash block_buf too small for the largest supported block");
 
 /* The hash state */
 enum {
@@ -86,8 +89,7 @@ typedef struct ce_hash_t {
 
 typedef struct ce_hash_t hash_ctx_t;
 
-extern TEE_Result hash_engine_init(void);
-extern void hash_engine_exit(void);
+extern TEE_Result hash_engine_reset(void);
 
 #ifdef __cplusplus
 }

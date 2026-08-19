@@ -158,7 +158,7 @@ TEE_Result ce_bn_cmp_bn_equal(const ce_bn_t *bna,
  * 2. ECDSA Sign (Skip)
  * 3. SM2DSA Sign && Verify (Skip)
  */
-#if defined(CE_LITE_ECP)
+#if defined(CE_LITE_ECP) || defined(CE_LITE_RSASSA)
 TEE_Result ce_bn_add_mod(ce_bn_t *bnr,
                       const ce_bn_t *bna,
                       const ce_bn_t *bnb,
@@ -178,7 +178,7 @@ TEE_Result ce_bn_add_mod(ce_bn_t *bnr,
  * Used in:
  * 1. SM2DSA Sign
  */
-#if defined(CE_LITE_SM2DSA_SIGN)
+#if defined(CE_LITE_SM2DSA_SIGN) || defined(CE_LITE_RSASSA)
 TEE_Result ce_bn_sub_mod(ce_bn_t *bnr,
                       const ce_bn_t *bna,
                       const ce_bn_t *bnb,
@@ -254,7 +254,7 @@ int32_t ce_bn_get_bit(const ce_bn_t *bn, int32_t pos)
  * 4. SM2DSA Sign (Skip)
  */
 #if (defined(CE_LITE_RSASSA_SIGN) && defined(CE_LITE_BLINDING)) ||             \
-    defined(CE_LITE_ECP)
+    defined(CE_LITE_ECP) || defined(CE_LITE_RSASSA)
 TEE_Result ce_bn_mul_mod(ce_bn_t *bnr,
                       const ce_bn_t *bna,
                       const ce_bn_t *bnb,

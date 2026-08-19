@@ -7,6 +7,7 @@
 #include <crypto/crypto_impl.h>
 #include <drvcrypt.h>
 #include <drvcrypt_acipher.h>
+#include <mbedtls/bignum.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 #include <util.h>
 
 #include "ce_lite/inc/ce_lite_rsa.h"
+#include "ce_lite/src/ce_aca_internal.h"
 #include "te200.h"
 
 /*
@@ -292,6 +294,264 @@ out:
 	free(e_buf);
 	free(in_buf);
 	free(out_buf);
+
+	return res;
+}
+
+/* ---- RSA private CRT -------------------------------------------------- */
+
+/*
+ * True when the keypair carries the full CRT parameter set (p, q, dp, dq,
+ * qInv). TA-imported private keys supply these through TEE_ATTR_RSA_PRIME1 /
+ * PRIME2 / EXPONENT1 / EXPONENT2 / COEFFICIENT; keys loaded with only N/D
+ * leave them NULL and take the full-width D path instead.
+ */
+static bool rsa_keypair_has_crt(const struct rsa_keypair *key)
+{
+	return key->p && key->q && key->dp && key->dq && key->qp &&
+	       crypto_bignum_num_bits(key->p) &&
+	       crypto_bignum_num_bits(key->q) &&
+	       crypto_bignum_num_bits(key->dp) &&
+	       crypto_bignum_num_bits(key->dq) &&
+	       crypto_bignum_num_bits(key->qp);
+}
+
+/* Import an OP-TEE bignum into a CE bn. The byte length is the bignum's
+ * minimal width; the engine widens operands to the modulus block count. */
+static TEE_Result bignum_to_ce_bn(struct bignum *src, ce_bn_t *bn)
+{
+	size_t len = crypto_bignum_num_bytes(src);
+	uint8_t *buf = NULL;
+	TEE_Result res;
+
+	if (!len)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	buf = malloc(len);
+	if (!buf)
+		return TEE_ERROR_OUT_OF_MEMORY;
+
+	crypto_bignum_bn2bin(src, buf);
+
+	res = ce_bn_init(bn);
+	if (!res)
+		res = ce_bn_import(bn, buf, len);
+
+	memzero_explicit(buf, len);
+	free(buf);
+	return res;
+}
+
+/* Import a big-endian byte string at a fixed width so it shares the
+ * modulus' block count (cmp_bn_equal XORs fixed-width blocks). */
+static TEE_Result bin_to_ce_bn_fixed(const uint8_t *src, size_t src_len,
+				     size_t width, ce_bn_t *bn)
+{
+	uint8_t *buf = NULL;
+	TEE_Result res;
+
+	buf = calloc(1, width);
+	if (!buf)
+		return TEE_ERROR_OUT_OF_MEMORY;
+
+	memcpy(buf + width - src_len, src, src_len);
+
+	res = ce_bn_init(bn);
+	if (!res)
+		res = ce_bn_import(bn, buf, width);
+
+	memzero_explicit(buf, width);
+	free(buf);
+	return res;
+}
+
+/*
+ * RSA private operation via the Chinese Remainder Theorem, run on the ACA BN
+ * engine except for the two base reductions (c mod p, c mod q).
+ *
+ * The engine's MODRED/MODEXP/MODMUL all reject an operand whose bit length
+ * exceeds the modulus (ce_aca.c checks bitlen(operand) <= bitlen(modulus)),
+ * so a full-width c cannot be reduced against a half-width p or q. Those two
+ * reductions are the only software step and are also the cheapest.
+ *
+ * Garner recombination, all on the engine:
+ *   m1 = c^dp mod p          (MODEXP)
+ *   m2 = c^dq mod q          (MODEXP)
+ *   h  = (m1 - m2)*qInv mod p   (MODSUB + MODMUL)
+ *   m  = m2 + h*q mod n      (MODMUL + MODADD)
+ * The anti-glitch re-verification C = m^e mod n and the C == c comparison
+ * mirror ce_rsa_private(); CRT is more fault-sensitive than the full-width
+ * exponentiation it replaces, so this check is the defence, not optional.
+ */
+static TEE_Result rsa_private_crt_aca(struct rsa_keypair *key,
+				      const uint8_t *src, size_t src_len,
+				      uint8_t *dst, size_t *dst_len,
+				      size_t n_size)
+{
+	TEE_Result res = TEE_SUCCESS;
+	bool reopened = false;
+	int32_t cmp = 0;
+	struct bignum *c = NULL;
+	struct bignum *cp = NULL;
+	struct bignum *cq = NULL;
+	ce_bn_t bn_c = { 0 };
+	ce_bn_t bn_cp = { 0 };
+	ce_bn_t bn_cq = { 0 };
+	ce_bn_t bn_p = { 0 };
+	ce_bn_t bn_q = { 0 };
+	ce_bn_t bn_n = { 0 };
+	ce_bn_t bn_e = { 0 };
+	ce_bn_t bn_dp = { 0 };
+	ce_bn_t bn_dq = { 0 };
+	ce_bn_t bn_qp = { 0 };
+	ce_bn_t bn_m1 = { 0 };
+	ce_bn_t bn_m2 = { 0 };
+	ce_bn_t bn_t = { 0 };
+	ce_bn_t bn_h = { 0 };
+	ce_bn_t bn_hq = { 0 };
+	ce_bn_t bn_m = { 0 };
+	ce_bn_t bn_C = { 0 };
+
+	if (src_len > n_size)
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (*dst_len < n_size) {
+		*dst_len = n_size;
+		return TEE_ERROR_SHORT_BUFFER;
+	}
+
+	/* c mod p / c mod q: the one software step (engine bit-width limit). */
+	c = crypto_bignum_allocate(n_size * 8);
+	cp = crypto_bignum_allocate(crypto_bignum_num_bits(key->p));
+	cq = crypto_bignum_allocate(crypto_bignum_num_bits(key->q));
+	if (!c || !cp || !cq) {
+		res = TEE_ERROR_OUT_OF_MEMORY;
+		goto out;
+	}
+
+	res = crypto_bignum_bin2bn(src, src_len, c);
+	if (res)
+		goto out;
+
+	/* The raw primitive only accepts a representative below N. */
+	if (crypto_bignum_compare(c, key->n) >= 0) {
+		res = TEE_ERROR_BAD_PARAMETERS;
+		goto out;
+	}
+
+	if (mbedtls_mpi_mod_mpi((mbedtls_mpi *)cp, (mbedtls_mpi *)c,
+				(mbedtls_mpi *)key->p) ||
+	    mbedtls_mpi_mod_mpi((mbedtls_mpi *)cq, (mbedtls_mpi *)c,
+				(mbedtls_mpi *)key->q)) {
+		res = TEE_ERROR_GENERIC;
+		goto out;
+	}
+
+	/* Stage every operand into the CE bn domain before taking the lock. */
+	res = bignum_to_ce_bn(key->p, &bn_p);
+	if (!res)
+		res = bignum_to_ce_bn(key->q, &bn_q);
+	if (!res)
+		res = bignum_to_ce_bn(key->n, &bn_n);
+	if (!res)
+		res = bignum_to_ce_bn(key->e, &bn_e);
+	if (!res)
+		res = bignum_to_ce_bn(key->dp, &bn_dp);
+	if (!res)
+		res = bignum_to_ce_bn(key->dq, &bn_dq);
+	if (!res)
+		res = bignum_to_ce_bn(key->qp, &bn_qp);
+	if (!res)
+		res = bignum_to_ce_bn(cp, &bn_cp);
+	if (!res)
+		res = bignum_to_ce_bn(cq, &bn_cq);
+	if (!res)
+		res = bin_to_ce_bn_fixed(src, src_len, n_size, &bn_c);
+	if (res)
+		goto out;
+
+	/* Output operands need a valid context before the engine writes them. */
+	res = ce_bn_init(&bn_m1);
+	if (!res)
+		res = ce_bn_init(&bn_m2);
+	if (!res)
+		res = ce_bn_init(&bn_t);
+	if (!res)
+		res = ce_bn_init(&bn_h);
+	if (!res)
+		res = ce_bn_init(&bn_hq);
+	if (!res)
+		res = ce_bn_init(&bn_m);
+	if (!res)
+		res = ce_bn_init(&bn_C);
+	if (res)
+		goto out;
+
+	res = te200_begin_access(&reopened);
+	if (res)
+		goto out;
+
+	te200_aca_owner_lock();
+
+	/* Two half-width modular exponentiations. */
+	res = ce_bn_exp_mod(&bn_m1, &bn_cp, &bn_dp, &bn_p);
+	if (!res)
+		res = ce_bn_exp_mod(&bn_m2, &bn_cq, &bn_dq, &bn_q);
+	/* Garner recombination on the engine. */
+	if (!res)
+		res = ce_bn_sub_mod(&bn_t, &bn_m1, &bn_m2, &bn_p);
+	if (!res)
+		res = ce_bn_mul_mod(&bn_h, &bn_qp, &bn_t, &bn_p);
+	if (!res)
+		res = ce_bn_mul_mod(&bn_hq, &bn_h, &bn_q, &bn_n);
+	if (!res)
+		res = ce_bn_add_mod(&bn_m, &bn_m2, &bn_hq, &bn_n);
+	/* Anti-glitch re-verification: C = m^e mod n must equal c. */
+	if (!res)
+		res = ce_bn_exp_mod(&bn_C, &bn_m, &bn_e, &bn_n);
+	if (!res)
+		res = ce_bn_cmp_bn_equal(&bn_C, &bn_c, &cmp);
+	if (!res && cmp != 0)
+		res = TEE_ERROR_SIGNATURE_INVALID;
+
+	te200_aca_owner_unlock();
+	te200_end_access();
+
+	if (res)
+		goto out;
+
+	res = ce_bn_export(&bn_m, dst, n_size);
+	if (res)
+		goto out;
+	*dst_len = n_size;
+
+out:
+	if (c)
+		crypto_bignum_clear(c);
+	if (cp)
+		crypto_bignum_clear(cp);
+	if (cq)
+		crypto_bignum_clear(cq);
+	crypto_bignum_free(&c);
+	crypto_bignum_free(&cp);
+	crypto_bignum_free(&cq);
+
+	ce_bn_free(&bn_c);
+	ce_bn_free(&bn_cp);
+	ce_bn_free(&bn_cq);
+	ce_bn_free(&bn_p);
+	ce_bn_free(&bn_q);
+	ce_bn_free(&bn_n);
+	ce_bn_free(&bn_e);
+	ce_bn_free(&bn_dp);
+	ce_bn_free(&bn_dq);
+	ce_bn_free(&bn_qp);
+	ce_bn_free(&bn_m1);
+	ce_bn_free(&bn_m2);
+	ce_bn_free(&bn_t);
+	ce_bn_free(&bn_h);
+	ce_bn_free(&bn_hq);
+	ce_bn_free(&bn_m);
+	ce_bn_free(&bn_C);
 
 	return res;
 }
@@ -618,11 +878,19 @@ static TEE_Result te200_rsa_decrypt(struct drvcrypt_rsa_ed *rsa_data)
 					&rsa_data->message.length, n_size);
 	}
 
-	CRYPTO_TRACE("RSA %zu bits: ACA", n_bits);
-
-	res = rsa_private_aca(key, rsa_data->cipher.data,
-			      rsa_data->cipher.length, rsa_data->message.data,
-			      &rsa_data->message.length, n_size);
+	if (rsa_keypair_has_crt(key)) {
+		CRYPTO_TRACE("RSA %zu bits: ACA CRT", n_bits);
+		res = rsa_private_crt_aca(key, rsa_data->cipher.data,
+					  rsa_data->cipher.length,
+					  rsa_data->message.data,
+					  &rsa_data->message.length, n_size);
+	} else {
+		CRYPTO_TRACE("RSA %zu bits: ACA", n_bits);
+		res = rsa_private_aca(key, rsa_data->cipher.data,
+				      rsa_data->cipher.length,
+				      rsa_data->message.data,
+				      &rsa_data->message.length, n_size);
+	}
 	if (res)
 		return res;
 

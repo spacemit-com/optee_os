@@ -1508,7 +1508,7 @@ error:
 }
 #endif /* CE_LITE_ECP || CE_LITE_RSASSA_SIGN */
 
-#if defined(CE_LITE_ECP)
+#if defined(CE_LITE_ECP) || defined(CE_LITE_RSASSA)
 
 /**
  * This function covers add_mod and sub_mod, because they are both ALU OPs.
@@ -1516,7 +1516,8 @@ error:
  * MOD_RED to reduction op_a/op_b, and if op_a/op_b bit length > op_n's bit
  * length, the MOD_RED may take very long time.
  */
-#if defined(CE_LITE_ECP) || defined(CE_LITE_SM2DSA_SIGN)
+#if defined(CE_LITE_ECP) || defined(CE_LITE_SM2DSA_SIGN) ||                       \
+    defined(CE_LITE_RSASSA)
 static int32_t _aca_op_add_sub_mod(aca_op_t *op_r,
                                    aca_op_t *op_a,
                                    aca_op_t *op_b,
@@ -1613,22 +1614,22 @@ error:
     aca_op_free(&tmp_r);
     return ret;
 }
-#endif /* CE_LITE_ECP || CE_LITE_SM2DSA_SIGN */
+#endif /* CE_LITE_ECP || CE_LITE_SM2DSA_SIGN || CE_LITE_RSASSA */
 
 TEE_Result
 aca_op_add_mod(aca_op_t *op_r, aca_op_t *op_a, aca_op_t *op_b, aca_op_t *op_n)
 {
     return _aca_op_add_sub_mod(op_r, op_a, op_b, op_n, 1);
 }
-#endif /* CE_LITE_ECP */
+#endif /* CE_LITE_ECP || CE_LITE_RSASSA */
 
-#if defined(CE_LITE_SM2DSA_SIGN)
+#if defined(CE_LITE_SM2DSA_SIGN) || defined(CE_LITE_RSASSA)
 TEE_Result
 aca_op_sub_mod(aca_op_t *op_r, aca_op_t *op_a, aca_op_t *op_b, aca_op_t *op_n)
 {
     return _aca_op_add_sub_mod(op_r, op_a, op_b, op_n, 0);
 }
-#endif /* CE_LITE_SM2DSA_SIGN */
+#endif /* CE_LITE_SM2DSA_SIGN || CE_LITE_RSASSA */
 
 /**
  * MOD_INV is valid only:
@@ -1864,7 +1865,7 @@ aca_op_exp_mod(aca_op_t *op_r, aca_op_t *op_a, aca_op_t *op_e, aca_op_t *op_n)
 #endif /* CE_LITE_RSASSA */
 
 #if (defined(CE_LITE_RSASSA_SIGN) && defined(CE_LITE_BLINDING)) ||             \
-    defined(CE_LITE_ECP)
+    defined(CE_LITE_ECP) || defined(CE_LITE_RSASSA)
 TEE_Result
 aca_op_mul_mod(aca_op_t *op_r, aca_op_t *op_a, aca_op_t *op_b, aca_op_t *op_n)
 {

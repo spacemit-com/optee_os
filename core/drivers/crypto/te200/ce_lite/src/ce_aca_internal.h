@@ -40,7 +40,7 @@ TEE_Result ce_bn_cmp_bn_equal(const ce_bn_t *bna,
                            const ce_bn_t *bnb,
                            int32_t *result);
 
-#if defined(CE_LITE_ECP)
+#if defined(CE_LITE_ECP) || defined(CE_LITE_RSASSA)
 /**
  * Requirement:
  * A/B bit length <= N bit length
@@ -54,7 +54,7 @@ TEE_Result ce_bn_add_mod(ce_bn_t *bnr,
  * Requirement:
  * A/B bit length <= N bit length
  */
-#if defined(CE_LITE_SM2DSA_SIGN)
+#if defined(CE_LITE_SM2DSA_SIGN) || defined(CE_LITE_RSASSA)
 TEE_Result ce_bn_sub_mod(ce_bn_t *bnr,
                       const ce_bn_t *bna,
                       const ce_bn_t *bnb,
@@ -80,7 +80,7 @@ int32_t ce_bn_get_bit(const ce_bn_t *bn, int32_t pos);
  * A/B bit length <= N bit length
  */
 #if (defined(CE_LITE_RSASSA_SIGN) && defined(CE_LITE_BLINDING)) || \
-    defined(CE_LITE_ECP)
+    defined(CE_LITE_ECP) || defined(CE_LITE_RSASSA)
 TEE_Result ce_bn_mul_mod(ce_bn_t *bnr,
                       const ce_bn_t *bna,
                       const ce_bn_t *bnb,

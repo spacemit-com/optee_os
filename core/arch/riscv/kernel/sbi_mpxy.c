@@ -75,7 +75,7 @@ int sbi_mpxy_setup_shmem(unsigned int hartid)
 
 	mpxy->active = true;
 
-	EMSG("Setup MPXY shared memory for hart%d OK, PA: 0x%lX, VA: 0x%lX\n",
+	IMSG("Setup MPXY shared memory for hart%d OK, PA: 0x%lX, VA: 0x%lX\n",
 	     hartid, mpxy->shmem_base.pa, mpxy->shmem_base.va);
 
 	return SBI_SUCCESS;

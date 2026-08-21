@@ -201,7 +201,7 @@ void boot_init_primary_late(unsigned long fdt,
 
 static void init_secondary_helper(unsigned long nsec_entry)
 {
-	size_t pos = get_core_pos();
+	__maybe_unused size_t pos = get_core_pos();
 	int rc = 0;
 
 	IMSG("Secondary CPU %zu initializing", pos);

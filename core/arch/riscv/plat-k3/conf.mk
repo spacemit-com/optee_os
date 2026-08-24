@@ -34,6 +34,11 @@ CFG_RISCV_WITH_M_MODE_SM ?= y
 CFG_SECURE_TIME_SOURCE_REE ?= y
 CFG_RISCV_MTIME_RATE ?= 10000000
 
+# K3 RTC is exposed to normal world through the OP-TEE RTC PTA.
+CFG_MMP_RTC ?= y
+CFG_DRIVERS_RTC ?= y
+CFG_RTC_PTA ?= y
+
 CFG_TEE_CORE_LOG_LEVEL ?= 4
 
 # TA-related flags

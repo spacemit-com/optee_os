@@ -11,6 +11,7 @@
 #include <console.h>
 #include <initcall.h>
 #include <io.h>
+#include <k3_ccu.h>
 #include <util.h>
 
 #ifdef CFG_MMP_RTC
@@ -19,137 +20,60 @@
 
 #ifdef CFG_16550_UART
 #include <drivers/ns16550.h>
-#include <pinctrl.h>
+#include <k3_pinctrl.h>
 #endif
-
-#define APBC_APBCLK_EN		BIT(0)
-#define APBC_FNCLK_EN		BIT(1)
-#define	APBC_RST_EN		BIT(2)
-
-#define APBC_FNCLKSEL_MASK	GENMASK_32(6, 4)
-#define FNCLKSEL_SUART1		(0x1 << 4)
-
-#define AKEY_ASFAR		0xBABA
-#define AKEY_ASSAR		0xEB10
 #define IO_PWR_DOMAIN_1V8EN	BIT(2)
+
+register_phys_mem(MEM_AREA_IO_SEC, APB2CLOCK_BASE, APB2CLOCK_SIZE);
+register_phys_mem(MEM_AREA_IO_NSEC, APBCLOCK_BASE, APBCLOCK_SIZE);
 
 #ifdef CFG_16550_UART
 register_phys_mem(MEM_AREA_IO_SEC, CONSOLE_UART_BASE, UART_SIZE);
-register_phys_mem(MEM_AREA_IO_NSEC, APBCLOCK_BASE, APBCLOCK_SIZE);
 register_phys_mem(MEM_AREA_IO_NSEC, MFPR_BASE, MFPR_SIZE);
-#endif
-#if defined(CFG_16550_UART) || defined(CFG_MMP_RTC)
-register_phys_mem(MEM_AREA_IO_SEC, APB2CLOCK_BASE, APB2CLOCK_SIZE);
 #endif
 #ifdef CFG_MMP_RTC
 register_phys_mem(MEM_AREA_IO_SEC, SEC_RTC_BASE, RTC_SIZE);
 #endif
 
-#if defined(CFG_16550_UART) || defined(CFG_MMP_RTC)
-static TEE_Result k3_regmap_update(paddr_t pa, uint32_t width, uint32_t val,
-				   uint32_t mask)
+static TEE_Result k3_cru_init(void)
 {
-	struct io_pa_va base = { .pa = pa };
-	vaddr_t va = 0;
+	static const enum k3_clk_id init_clks[] = {
+#ifdef CFG_MMP_RTC
+		K3_CLK_SEC_RTC,
+#endif
+#if defined(CFG_TE200_CRYPTO_DRIVER) && defined(CFG_TE200_PLATFORM_ENABLE_CLOCKS)
+		K3_CLK_TE200,
+#endif
+		K3_CLK_COUNT,
+	};
+	TEE_Result res = TEE_SUCCESS;
+	size_t n = 0;
 
-	va = io_pa_or_va(&base, width);
-
-	switch (width) {
-	case 1:
-		io_mask8(va, (uint8_t)val, (uint8_t)mask);
-		break;
-	case 2:
-		io_mask16(va, (uint16_t)val, (uint16_t)mask);
-		break;
-	case 4:
-		io_mask32(va, val, mask);
-		break;
-	default:
-		return TEE_ERROR_ACCESS_DENIED;
+	for (n = 0; init_clks[n] != K3_CLK_COUNT; n++) {
+		res = k3_ccu_enable(init_clks[n]);
+		if (res)
+			return res;
 	}
 
 	return TEE_SUCCESS;
 }
-#endif
 
-#ifdef CFG_16550_UART
-static void k3_cru_init(void)
+static TEE_Result k3_peripherals_init(void)
 {
-	uint32_t val, mask;
+	TEE_Result res = k3_cru_init();
 
-	val = APBC_APBCLK_EN | APBC_FNCLK_EN;
-	val &= ~APBC_RST_EN;
-	mask = APBC_APBCLK_EN |
-		APBC_FNCLK_EN |
-		APBC_RST_EN;
-
-	/* init secure UART1 clock & reset */
-	k3_regmap_update(APBC_UART1_CLK_RST, 4,
-		val | FNCLKSEL_SUART1, mask | APBC_FNCLKSEL_MASK);
-
-	/* init pinctrl clock & reset*/
-	k3_regmap_update(APBC_AIB_CLK_RST, 4, val, mask);
-
-	/* init GPIO clock & reset */
-	k3_regmap_update(APBC_GPIO_CLK_RST, 4, val, mask);
-}
-#endif
+	if (res)
+		return res;
 
 #ifdef CFG_MMP_RTC
-static TEE_Result k3_rtc_init(void)
-{
-	uint32_t val = APBC_APBCLK_EN | APBC_FNCLK_EN | BIT(7);
-	uint32_t mask = val | APBC_RST_EN;
-
-	k3_regmap_update(APBC_SEC_RTC_CLK_RST, 4, val, mask);
 	mmp_rtc_init(SEC_RTC_BASE);
-
+#endif
 	return TEE_SUCCESS;
 }
-driver_init(k3_rtc_init);
-#endif
+driver_init(k3_peripherals_init);
+
 
 #ifdef CFG_16550_UART
-static void k3_set_pwr_domain(uint32_t offset, uint32_t val)
-{
-	struct io_pa_va base = { .pa = IOPWRDOM_BASE + offset };
-	vaddr_t va;
-
-	va = io_pa_or_va(&base, 4);
-
-	/*
-	 * IO power domain registers are protected and cannot be accessed
-	 * directly. Before performing any read or write to the IO power
-	 * domain registers, an explicit unlock sequence must be issued
-	 * via the AIB Secure Access Register (ASAR).
-	 *
-	 * The unlock sequence allows exactly one subsequent access to the
-	 * IO power domain registers. After that access completes, the ASAR
-	 * keys are automatically cleared, and the registers become locked
-	 * again.
-	 *
-	 * This mechanism ensures that IO power domain configuration is
-	 * performed intentionally, as incorrect voltage settings may
-	 * result in functional failures or hardware damage.
-	 */
-	k3_regmap_update(APBC_ASFAR, 4, AKEY_ASFAR, 0xFFFFFFFF);
-	k3_regmap_update(APBC_ASSAR, 4, AKEY_ASSAR, 0xFFFFFFFF);
-
-	io_write32(va, val);
-}
-
-static void k3_pinctrl_configure_uart1(void)
-{
-	k3_regmap_update(PINCTRL_UART1_1_UART1_TXD_REG,
-		4, PINCTRL_UART1_1_UART1_TXD_VAL, K3_PINCTRL_MASK); // UART1_TX
-	k3_regmap_update(PINCTRL_UART1_1_UART1_RXD_REG,
-		4, PINCTRL_UART1_1_UART1_RXD_VAL, K3_PINCTRL_MASK); // UART1_RX
-	k3_regmap_update(PINCTRL_UART1_1_UART1_CTSN_REG,
-		4, PINCTRL_UART1_1_UART1_CTSN_VAL, K3_PINCTRL_MASK); // UART1_CTSN
-	k3_regmap_update(PINCTRL_UART1_1_UART1_RTSN_REG,
-		4, PINCTRL_UART1_1_UART1_RTSN_VAL, K3_PINCTRL_MASK); // UART1_RTSN
-}
-
 /**
  * k3_secure_uart1_init - Initialize secure UART1 for console output
  *
@@ -166,6 +90,10 @@ static void k3_secure_uart1_init(void)
 			(16 * SEC_UART1_BAUDARATE);
 
 	va = io_pa_or_va(&base, UART_SIZE);
+	if (!va) {
+		EMSG("UART1 IO mapping failed");
+		return;
+	}
 
 	/* Disable all interrupts */
 	io_write32(va + UART_IER_OFFSET, 0);
@@ -196,11 +124,18 @@ static void k3_secure_uart1_init(void)
 }
 
 static struct ns16550_data console_data;
+static void k3_console_resources_init(void)
+{
+	k3_ccu_enable(K3_CLK_SEC_UART1);
+	k3_ccu_enable(K3_CLK_AIB);
+	k3_ccu_enable(K3_CLK_GPIO);
+	k3_iopwr_set(IOPRWDOM_AIB_GPIO5_IO_REG_K3, IO_PWR_DOMAIN_1V8EN);
+	k3_pinctrl_apply_state(K3_PINCTRL_STATE_SEC_UART1);
+}
+
 void plat_console_init(void)
 {
-	k3_cru_init();
-	k3_set_pwr_domain(IOPRWDOM_AIB_GPIO5_IO_REG_K3, IO_PWR_DOMAIN_1V8EN);
-	k3_pinctrl_configure_uart1();
+	k3_console_resources_init();
 	k3_secure_uart1_init();
 
 	ns16550_init(&console_data, CONSOLE_UART_BASE, IO_WIDTH_U32, 2);

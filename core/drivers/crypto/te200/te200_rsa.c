@@ -205,11 +205,20 @@ static TEE_Result te200_rsa_encrypt(struct drvcrypt_rsa_ed *rsa_data)
 	case DRVCRYPT_RSA_PKCS_V1_5:
 	case DRVCRYPT_RSA_OAEP:
 		/*
-		 * RSAES padding is driver-owned in this callback and is not
-		 * implemented, so the unencoded plaintext must not be handed
-		 * to the raw primitive.
+		 * RSAES padding is owned by this callback, not by the
+		 * framework, and there is no automatic fallback. Hand the
+		 * whole operation to the software primitive, which applies the
+		 * padding and runs the exponentiation together.
 		 */
-		return TEE_ERROR_NOT_SUPPORTED;
+		return sw_crypto_acipher_rsaes_encrypt(rsa_data->algo,
+						       rsa_data->key.key,
+						       rsa_data->label.data,
+						       rsa_data->label.length,
+						       rsa_data->mgf_algo,
+						       rsa_data->message.data,
+						       rsa_data->message.length,
+						       rsa_data->cipher.data,
+						       &rsa_data->cipher.length);
 	default:
 		return TEE_ERROR_NOT_SUPPORTED;
 	}
@@ -235,15 +244,44 @@ static TEE_Result te200_rsa_encrypt(struct drvcrypt_rsa_ed *rsa_data)
 }
 
 /*
- * The private primitive is a deliberate capability gap while
- * CFG_TE200_ACA_SIGN is off: ACA private exponentiation needs the RNG task
- * for blinding. Returning an error here does not trigger any framework
- * software fallback, so RSA private decrypt and RSASSA sign are simply
- * unsupported in this configuration.
+ * RSA private operations stay on the software primitive: ACA private
+ * exponentiation needs the RNG task for blinding. This callback is mandatory
+ * and the framework performs no automatic fallback, so it must implement the
+ * operation rather than report it unsupported.
  */
-static TEE_Result te200_rsa_decrypt(struct drvcrypt_rsa_ed *rsa_data __unused)
+static TEE_Result te200_rsa_decrypt(struct drvcrypt_rsa_ed *rsa_data)
 {
-	return TEE_ERROR_NOT_SUPPORTED;
+	if (!rsa_data || !rsa_data->key.key || !rsa_data->message.data ||
+	    !rsa_data->cipher.data)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	if (!rsa_data->key.isprivate)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	switch (rsa_data->rsa_id) {
+	case DRVCRYPT_RSA_NOPAD:
+	case DRVCRYPT_RSASSA_PKCS_V1_5:
+	case DRVCRYPT_RSASSA_PSS:
+		return sw_crypto_acipher_rsanopad_decrypt(rsa_data->key.key,
+							 rsa_data->cipher.data,
+							 rsa_data->cipher.length,
+							 rsa_data->message.data,
+							 &rsa_data->message.length);
+	case DRVCRYPT_RSA_PKCS_V1_5:
+	case DRVCRYPT_RSA_OAEP:
+		/* RSAES padding removal is owned by this callback */
+		return sw_crypto_acipher_rsaes_decrypt(rsa_data->algo,
+						       rsa_data->key.key,
+						       rsa_data->label.data,
+						       rsa_data->label.length,
+						       rsa_data->mgf_algo,
+						       rsa_data->cipher.data,
+						       rsa_data->cipher.length,
+						       rsa_data->message.data,
+						       &rsa_data->message.length);
+	default:
+		return TEE_ERROR_NOT_SUPPORTED;
+	}
 }
 
 static const struct drvcrypt_rsa te200_rsa_ops = {

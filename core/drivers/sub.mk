@@ -88,8 +88,11 @@ srcs-$(CFG_WIDEVINE_HUK) += widevine_huk.c
 srcs-$(CFG_SEMIHOSTING_CONSOLE) += semihosting_console.c
 srcs-$(CFG_FFA_CONSOLE) += ffa_console.c
 srcs-$(CFG_OPENEDGES_OMC) += openedges_omc.c
+srcs-$(CFG_IOPMP_DRV_SPACEMIT_K3) += spacemit_iopmp.c
+incdirs-$(CFG_IOPMP_DRV_SPACEMIT_K3) += iopmp/src
 
 subdirs-y += crypto
+subdirs-$(CFG_LIBIOPMP) += iopmp
 subdirs-$(CFG_BNXT_FW) += bnxt
 subdirs-$(CFG_DRIVERS_CLK) += clk
 subdirs-$(CFG_DRIVERS_FIREWALL) += firewall

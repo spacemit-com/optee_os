@@ -70,6 +70,11 @@
 #define PMUAP_SIZE			0x1000
 #define PMU_AES_CLK_RES_CTRL		(PMUAP_BASE + 0x868)
 
+/* WTM random-number generator (the RNG registers start at +0x800). */
+#define K3_TRNG_BASE			0xf0703800
+#define K3_TRNG_MAP_BASE		0xf0703000
+#define K3_TRNG_MAP_SIZE		0x1000
+
 /*
  * GEU / eFuse
  *

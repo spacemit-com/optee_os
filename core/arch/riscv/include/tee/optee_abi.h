@@ -312,6 +312,8 @@
 #define OPTEE_ABI_SEC_CAP_ASYNC_NOTIF		BIT(5)
 /* Secure world supports pre-allocating RPC arg struct */
 #define OPTEE_ABI_SEC_CAP_RPC_ARG		BIT(6)
+/* Secure world supports probing for RPMB device if needed */
+#define OPTEE_ABI_SEC_CAP_RPMB_PROBE		BIT(7)
 
 #define OPTEE_ABI_FUNCID_EXCHANGE_CAPABILITIES	U(9)
 #define OPTEE_ABI_EXCHANGE_CAPABILITIES \

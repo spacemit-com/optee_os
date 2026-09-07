@@ -1317,7 +1317,23 @@ next:
 				memcpy(rpmb_ctx, &cand, sizeof(*rpmb_ctx));
 
 				DMSG("RPMB INIT: Auth key not yet written");
-				res = tee_rpmb_write_and_verify_key();
+				/*
+				 * probe_next() advanced the normal-world iterator
+				 * past the last device, so the normal world no
+				 * longer has a target for the key write. Re-walk
+				 * the probe list up to the candidate CID so the
+				 * write is routed to the intended device.
+				 */
+				res = rpmb_probe_reset();
+				while (!res) {
+					res = rpmb_probe_next(&dev_info);
+					if (res || !memcmp(dev_info.cid,
+							    cand.cid,
+							    RPMB_CID_SIZE))
+						break;
+				}
+				if (!res)
+					res = tee_rpmb_write_and_verify_key();
 				if (res == TEE_SUCCESS)
 					goto done;
 			}
@@ -1426,6 +1442,16 @@ static TEE_Result tee_rpmb_read(uint32_t addr, uint8_t *data,
 	rawdata.msg_type = msg_type;
 	rawdata.nonce = nonce;
 	rawdata.blk_idx = &blk_idx;
+	/*
+	 * Only UFS derives the number of blocks to read from this frame
+	 * field (the SECURITY PROTOCOL transport has no CMD23). eMMC must
+	 * keep it at zero: there the read length is host-driven by the
+	 * CMD23/CMD18 transfer count, and JEDEC/mmc-utils require the
+	 * request frame field to be 0 - some eMMC (e.g. Samsung) answer
+	 * GENERAL_FAILURE when it is non-zero.
+	 */
+	if (rpmb_ctx->dev_type == OPTEE_RPC_RPMB_UFS)
+		rawdata.block_count = &blkcnt;
 	res = tee_rpmb_req_pack(mem.req_hdr, mem.req_data, &rawdata, 1, NULL,
 				NULL);
 	if (res != TEE_SUCCESS)

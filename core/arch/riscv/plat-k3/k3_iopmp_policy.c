@@ -446,7 +446,7 @@ static const struct k3_iopmp_policy_entry k3_iopmp_int1_entries[] = {
 	K3_NAPOT(39, 0x100000000, 0x00100000, K3_CFG_NONE),
 	K3_otherDDR(40, K3_CFG_RW),
 	K3_otherDDR(48,K3_CFG_RWX),
-	K3_NAPOT(56, 0x171000000, 0x01000000, K3_CFG_RW),
+	K3_NAPOT(56, 0x170000000, 0x2000000, K3_CFG_RWX),
 };
 
 static const struct k3_iopmp_policy_entry k3_iopmp_int2_entries[] = {

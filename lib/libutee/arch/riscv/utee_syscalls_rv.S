@@ -18,6 +18,17 @@
 	li	t0, \scn
 	li	t1, \num_args
 	ecall
+#if defined(RV64)
+	/*
+	 * Every _utee_* syscall returns a 32-bit TEE_Result, and RV64 has no
+	 * 32-bit compare: TA code compares a0 against sign-extended
+	 * TEE_ERROR_* constants, so a non-canonical (zero-extended) a0 makes
+	 * those compares silently fail.  The core is supposed to return the
+	 * psABI-canonical form; do not depend on it, normalise here too.
+	 * (Core-side counterpart: scall_do_call() in arch_scall_rv.S.)
+	 */
+	sext.w	a0, a0
+#endif
 	ret
 	END_FUNC \name
 	.endm

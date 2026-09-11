@@ -34,6 +34,19 @@ FUNC scall_do_call , :
 	/* Call the syscall function */
 	jalr	t1
 
+#if defined(RV64)
+	/*
+	 * The syscall functions return a 32-bit TEE_Result, and the caller
+	 * relies on the RV64 psABI promise that such a return already has
+	 * its upper 32 bits sign-extended: RV64 has no 32-bit compare, so
+	 * TA code matches the whole 64-bit register against sign-extended
+	 * TEE_ERROR_* constants.  This `jalr` goes through syscall_t, a
+	 * `void (*)(void)`, so the compiler cannot see that promise and
+	 * will not re-establish it.  Pin the canonical form here.
+	 */
+	sext.w	a0, a0
+#endif
+
 	/* Pop return address from stack */
 	load_xregs	sp, 0, 1
 

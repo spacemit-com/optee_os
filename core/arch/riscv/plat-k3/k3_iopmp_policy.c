@@ -155,14 +155,14 @@ static const struct k3_iopmp_policy_sid k3_iopmp_m2f_sids[] = {
 static const struct k3_iopmp_policy_sid k3_iopmp_f2m_sids[] = {
 	{ .sid = 0, .mds = K3_MD(1) | K3_MD(5) | K3_MD_RANGE(8, 15) },
 	{ .sid = 1, .mds = K3_MD_RANGE(2, 4) }, /* ACPU */
-	{ .sid = 2, .mds = K3_MD(0) |  K3_MD(5) | K3_MD_RANGE(8, 15) }, /* M3 USB3 */
+	{ .sid = 2, .mds = K3_MD(0) | K3_MD(5) | K3_MD_RANGE(8, 15) }, /* M3 USB3 */
 	{ .sid = 3, .mds = K3_MD_RANGE(1, 4) | K3_MD(5) | K3_MD_RANGE(8, 15) }, /* security engine */
 	{ .sid = 4, .mds = K3_MD(0) | K3_MD(5) | K3_MD_RANGE(8, 15) }, /* SD */
 	{ .sid = 5, .mds = K3_MD(0) | K3_MD(5) | K3_MD_RANGE(8, 15) }, /* USB, SID 5 */
 	{ .sid = 6, .mds = K3_MD(0) | K3_MD(5) | K3_MD_RANGE(8, 15) }, /* UFS */
 	{ .sid = 8, .mds = K3_MD(0) | K3_MD(5) | K3_MD_RANGE(8, 15) }, /* PCIE, SID 8 */
 	{ .sid = 9, .mds = K3_MD(0) | K3_MD(5) | K3_MD_RANGE(8, 15) }, /* M9 ESPI */
-	{ .sid = 15, .mds = K3_MD(0)| K3_MD_RANGE(5, 11) | K3_MD(15) }, /* non-secure DMA */
+	{ .sid = 15, .mds = K3_MD(0) | K3_MD_RANGE(5, 11) | K3_MD(15) }, /* non-secure DMA */
 };
 
 static const struct k3_iopmp_policy_sid k3_iopmp_dma_sids[] = {
@@ -183,7 +183,7 @@ static const struct k3_iopmp_policy_sid k3_iopmp_int0_sids[] = {
 	{ .sid = 2, .mds = K3_MD_RANGE(0, 1) | K3_MD(3) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11)}, /* VPU */
 	{ .sid = 3, .mds = K3_MD_RANGE(0, 1) | K3_MD(3) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11)}, /* V2D */
 	{ .sid = 4, .mds = K3_MD_RANGE(0, 2) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11) }, /* ETR */
-	{ .sid = 5, .mds = K3_MD_RANGE(0, 2) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10,11)}, /* REE_W */
+	{ .sid = 5, .mds = K3_MD_RANGE(0, 2) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11)}, /* REE_W */
 	{ .sid = 6, .mds = K3_MD_RANGE(0, 2) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11)}, /* REE_R */
 };
 
@@ -191,7 +191,7 @@ static const struct k3_iopmp_policy_sid k3_iopmp_int0_sids[] = {
 static const struct k3_iopmp_policy_sid k3_iopmp_int1_sids[] = {
 	{ .sid = 0, .mds = K3_MD_RANGE(0, 1) | K3_MD_RANGE(3, 6) | K3_MD_RANGE(10, 11)}, /* S DMA */
 	{ .sid = 2, .mds = K3_MD_RANGE(0, 2) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11) }, /* M3 USB3 */
-	{ .sid = 3, .mds = K3_MD_RANGE(0, 1) | K3_MD(3) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11) | K3_MD(14) }, /* Security engine */
+	{ .sid = 3, .mds = K3_MD_RANGE(0, 1) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11) | K3_MD(14) }, /* Security engine */
 	{ .sid = 4, .mds = K3_MD_RANGE(0, 1) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11) }, /* SD */
 	{ .sid = 5, .mds = K3_MD_RANGE(0, 1) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11) }, /* M5 USB */
 	{ .sid = 6, .mds = K3_MD_RANGE(0, 1) | K3_MD_RANGE(4, 6) | K3_MD_RANGE(10, 11) }, /* UFS */
@@ -250,11 +250,11 @@ static const struct k3_iopmp_policy_sid k3_iopmp_int3_sids[] = {
 
 /* Address entries, ordered by the nine hardware instances. */
 static const struct k3_iopmp_policy_entry k3_iopmp_m2f_entries[] = {
-	K3_BOUND(0, 0xf0000000), 
+	K3_BOUND(0, 0xf0000000),
 	K3_TOR(1, 0xf0880000, K3_CFG_NONE),
 	K3_NAPOT(2, 0xe0000000, 0x10000000, K3_CFG_RW),
 	K3_BOUND(3, 0),
-	
+
 	K3_BOUND(4, 0xd4283000),
 	K3_TOR(5, 0xd9045000, K3_CFG_NONE),
 	K3_NAPOT(6, 0xd4282800, 0x800, K3_CFG_RW),
@@ -286,29 +286,29 @@ static const struct k3_iopmp_policy_entry k3_iopmp_m2f_entries[] = {
 };
 
 static const struct k3_iopmp_policy_entry k3_iopmp_f2m_entries[] = {
-	K3_BOUND(0, 0xf0000000), 
+	K3_BOUND(0, 0xf0000000),
 	K3_TOR(1, 0xf0880000, K3_CFG_NONE),
 	K3_NAPOT(2, 0xe0000000, 0x10000000, K3_CFG_RW),
 	K3_BOUND(3, 0),
-	K3_BOUND(4, 0xf0000000), 
+	K3_BOUND(4, 0xf0000000),
 	K3_TOR(5, 0xf0880000, K3_CFG_RW),
 	K3_NAPOT(6, 0xe0000000, 0x10000000, K3_CFG_RW),
 	K3_BOUND(7, 0),
 	//acpu
-	K3_BOUND(8, 0xc08d0000), 
+	K3_BOUND(8, 0xc08d0000),
 	K3_TOR(9, 0xc08e0800, K3_CFG_RWX),
-	K3_BOUND(10, 0xc0880000), 
+	K3_BOUND(10, 0xc0880000),
 	K3_TOR(11, 0xc08d0000, K3_CFG_RW),
 	K3_NAPOT(12, 0xc0800000, 0x80000, K3_CFG_RWX),
 	K3_NAPOT(13, 0xc0700000, 0x100000, K3_CFG_RW),
-	K3_BOUND(14, 0x90000000),               
-	K3_TOR  (15, 0xb0000000, K3_CFG_RW), 
-	K3_BOUND(16, 0x10000000),              
+	K3_BOUND(14, 0x90000000),
+	K3_TOR  (15, 0xb0000000, K3_CFG_RW),
+	K3_BOUND(16, 0x10000000),
 	K3_TOR  (17, 0x30000000, K3_CFG_RW),
 
 	K3_BOUND(20, 0xc0a00000),
 	K3_TOR  (21, 0xcd000000, K3_CFG_NONE),
-	K3_NAPOT(22, 0xd401e000, 0x800,  K3_CFG_NONE),
+	K3_NAPOT(22, 0xd401e000, 0x800, K3_CFG_NONE),
 	K3_NAPOT(23, 0xd4019000, 0x1000, K3_CFG_NONE),
 
 	K3_NAPOT(24, 0xd4041000, 0x1000, K3_CFG_RW),
@@ -320,7 +320,7 @@ static const struct k3_iopmp_policy_entry k3_iopmp_f2m_entries[] = {
 	K3_NAPOT(29, 0xd401f000, 0x800, K3_CFG_RW),
 	K3_NAPOT(30, 0xd4017000, 0x1000, K3_CFG_RW),
 	K3_NAPOT(31, 0xd4010000, 0x4000, K3_CFG_RW),
-	
+
 	K3_BOUND(32, 0xc08d0000),
 	K3_TOR  (33, 0xc08e0800, K3_CFG_RW),
 	K3_BOUND(34, 0xc0880000),
@@ -338,7 +338,7 @@ static const struct k3_iopmp_policy_entry k3_iopmp_f2m_entries[] = {
 	K3_TOR  (45, 0xd9045000, K3_CFG_NONE),
 	K3_NAPOT(46, 0xd4040000, 0x1000, K3_CFG_NONE),
 	K3_NAPOT(47, 0xd4030000, 0x4000, K3_CFG_NONE),
-	
+
 	K3_BOUND(48, 0xd4010800),
 	K3_TOR  (49, 0xd4013000, K3_CFG_NONE),
 	K3_BOUND(50, 0xd4026000),
@@ -354,13 +354,13 @@ static const struct k3_iopmp_policy_entry k3_iopmp_f2m_entries[] = {
 
 static const struct k3_iopmp_policy_entry k3_iopmp_dma_entries[] = {
 	K3_UCIE_PCIE,
-	K3_BOUND(8, 0xf0000000), 
+	K3_BOUND(8, 0xf0000000),
 	K3_TOR(9, 0xf0880000, K3_CFG_NONE),
 	K3_NAPOT(10, 0xe0000000, 0x10000000, K3_CFG_RW),
 	K3_BOUND(11, 0),
 	K3_BOUND(12, 0xc0a00000),
 	K3_TOR  (13, 0xcd000000, K3_CFG_NONE),
-	K3_NAPOT(14, 0xd401e000, 0x800,  K3_CFG_NONE),
+	K3_NAPOT(14, 0xd401e000, 0x800, K3_CFG_NONE),
 	K3_NAPOT(15, 0xd4019000, 0x1000, K3_CFG_NONE),
 
 	K3_NAPOT(16, 0xd4041000, 0x1000, K3_CFG_RW),
@@ -372,7 +372,7 @@ static const struct k3_iopmp_policy_entry k3_iopmp_dma_entries[] = {
 	K3_NAPOT(21, 0xd401f000, 0x800, K3_CFG_RW),
 	K3_NAPOT(22, 0xd4017000, 0x1000, K3_CFG_RW),
 	K3_NAPOT(23, 0xd4010000, 0x4000, K3_CFG_RW),
-	
+
 	K3_BOUND(24, 0xc08d0000),
 	K3_TOR  (25, 0xc08e0800, K3_CFG_RW),
 	K3_BOUND(26, 0xc0880000),
@@ -398,8 +398,8 @@ static const struct k3_iopmp_policy_entry k3_iopmp_hsdma_entries[] = {
 	K3_NAPOT(8, 0x172000000, 0x01000000, K3_CFG_NONE),
 	K3_NAPOT(9, 0x171000000, 0x01000000, K3_CFG_NONE),
 	K3_DDR(12, K3_CFG_NONE),
-	K3_NAPOT(23, 0x100000000, 0x00100000,K3_CFG_NONE),
-	K3_otherDDR(24,K3_CFG_RW),
+	K3_NAPOT(23, 0x100000000, 0x00100000, K3_CFG_NONE),
+	K3_otherDDR(24, K3_CFG_RW),
 };
 
 static const struct k3_iopmp_policy_entry k3_iopmp_int0_entries[] = {
@@ -431,7 +431,7 @@ static const struct k3_iopmp_policy_entry k3_iopmp_int0_entries[] = {
 	K3_TOR(61, 0xd9045000, K3_CFG_RW),
 	K3_BOUND(62, 0x10000000),
 	K3_TOR(63, 0x30000000, K3_CFG_RW)
-	
+
 };
 
 static const struct k3_iopmp_policy_entry k3_iopmp_int1_entries[] = {
@@ -445,8 +445,9 @@ static const struct k3_iopmp_policy_entry k3_iopmp_int1_entries[] = {
 	K3_DDR(28, K3_CFG_RWX),
 	K3_NAPOT(39, 0x100000000, 0x00100000, K3_CFG_NONE),
 	K3_otherDDR(40, K3_CFG_RW),
-	K3_otherDDR(48,K3_CFG_RWX),
-	K3_NAPOT(56, 0x170000000, 0x2000000, K3_CFG_RWX),
+	K3_otherDDR(48, K3_CFG_RWX),
+	K3_NAPOT(56, 0x170000000, 0x02000000, K3_CFG_RWX),
+	K3_NAPOT(57, 0x172000000, 0x01000000, K3_CFG_RWX),
 };
 
 static const struct k3_iopmp_policy_entry k3_iopmp_int2_entries[] = {
@@ -455,7 +456,7 @@ static const struct k3_iopmp_policy_entry k3_iopmp_int2_entries[] = {
 	K3_NAPOT(9, 0x171000000, 0x01000000, K3_CFG_RW),
 	K3_DDR(12, K3_CFG_RWX),
 	K3_NAPOT(23, 0x100000000, 0x00100000, K3_CFG_NONE),
-	K3_otherDDR(24,K3_CFG_RW),
+	K3_otherDDR(24, K3_CFG_RW),
 
 };
 
@@ -465,7 +466,7 @@ static const struct k3_iopmp_policy_entry k3_iopmp_int3_entries[] = {
 	K3_NAPOT(9, 0x171000000, 0x01000000, K3_CFG_NONE),
 	K3_DDR(12, K3_CFG_NONE),
 	K3_NAPOT(23, 0x100000000, 0x00100000, K3_CFG_NONE),
-	K3_otherDDR(24,K3_CFG_RW),
+	K3_otherDDR(24, K3_CFG_RW),
 };
 
 static const struct k3_iopmp_policy_set k3_iopmp_platform_policy = {

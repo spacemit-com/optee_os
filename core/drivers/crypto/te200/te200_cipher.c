@@ -57,6 +57,12 @@ struct te200_cipher_ctx {
 	uint8_t *staging;
 	paddr_t staging_pa;
 	size_t staging_size;
+	/*
+	 * Non-NULL once init() delegated this operation to the software AES
+	 * backend (AES-192, which SCA cannot encode). All callbacks dispatch
+	 * on it; the SCA scratch above is then unused.
+	 */
+	struct crypto_cipher_ctx *sw;
 };
 
 /* Increment a 128-bit big-endian counter, matching bootrom COUNTER_INCREASE */
@@ -128,6 +134,33 @@ static bool te200_cipher_is_sm4(const struct te200_cipher_ctx *c)
 	       c->tee_algo == TEE_ALG_SM4_CTR;
 }
 
+/*
+ * AES-192 has no SCA encoding: the key-size field knows only 128 and 256
+ * (ce_cipher.h SCA_KEY_128/SCA_KEY_256), and ce_cipher_setkey() whitelists
+ * exactly those. The framework cannot route around it either: it falls back
+ * to software only when alloc_ctx() answers NOT_IMPLEMENTED, and alloc_ctx()
+ * sees the algorithm but never the key length, so the rejection lands in
+ * init() where there is no second fallback. Serve the key size here.
+ *
+ * This does not recurse the way te200_ecc.c warns about: the ECC layer
+ * overwrites key->ops with its own dispatch table, while
+ * crypto_aes_{ecb,cbc,ctr}_alloc_ctx() return LibTomCrypt contexts whose ops
+ * point at the software implementation.
+ */
+static TEE_Result te200_cipher_sw_alloc(struct te200_cipher_ctx *c)
+{
+	switch (c->tee_algo) {
+	case TEE_ALG_AES_ECB_NOPAD:
+		return crypto_aes_ecb_alloc_ctx(&c->sw);
+	case TEE_ALG_AES_CBC_NOPAD:
+		return crypto_aes_cbc_alloc_ctx(&c->sw);
+	case TEE_ALG_AES_CTR:
+		return crypto_aes_ctr_alloc_ctx(&c->sw);
+	default:
+		return TEE_ERROR_NOT_IMPLEMENTED;
+	}
+}
+
 static TEE_Result te200_cipher_alloc_dma(uint8_t **buf, paddr_t *pa,
 					 size_t size)
 {
@@ -165,6 +198,11 @@ static void te200_cipher_free_ctx(void *ctx)
 
 	if (!c)
 		return;
+
+	if (c->sw) {
+		c->sw->ops->free_ctx(c->sw);
+		c->sw = NULL;
+	}
 
 	te200_cipher_free_dma(&c->dma_key, CE_MAX_SCA_KEY_SIZE);
 	te200_cipher_free_dma(&c->dma_iv, TE200_CIPHER_BLOCK);
@@ -235,12 +273,40 @@ static TEE_Result te200_cipher_init(struct drvcrypt_cipher_init *dinit)
 	if (!dinit->key1.data || !dinit->key1.length)
 		return TEE_ERROR_BAD_PARAMETERS;
 
+	/* A re-init must not leak a previously delegated context. */
+	if (c->sw) {
+		c->sw->ops->free_ctx(c->sw);
+		c->sw = NULL;
+	}
+
 	if (dinit->key1.length == 16) {
 		c->keybits = 128;
 	} else if (dinit->key1.length == 32) {
 		if (te200_cipher_is_sm4(c))
 			return TEE_ERROR_BAD_PARAMETERS;
 		c->keybits = 256;
+	} else if (dinit->key1.length == 24 && !te200_cipher_is_sm4(c)) {
+		/*
+		 * The IV and the key are validated by the software backend's
+		 * own init(), so this returns before the checks below.
+		 */
+		res = te200_cipher_sw_alloc(c);
+		if (res)
+			return res;
+		res = c->sw->ops->init(c->sw,
+				       dinit->encrypt ? TEE_MODE_ENCRYPT :
+							TEE_MODE_DECRYPT,
+				       dinit->key1.data, dinit->key1.length,
+				       NULL, 0, dinit->iv.data,
+				       dinit->iv.length);
+		if (res) {
+			c->sw->ops->free_ctx(c->sw);
+			c->sw = NULL;
+			return res;
+		}
+		c->encrypt = dinit->encrypt;
+		c->initialized = true;
+		return TEE_SUCCESS;
 	} else {
 		return TEE_ERROR_BAD_PARAMETERS;
 	}
@@ -282,6 +348,13 @@ static void te200_cipher_final(void *ctx)
 	if (!c)
 		return;
 
+	/* The software backend finishes its own state; nothing else is live. */
+	if (c->sw) {
+		c->sw->ops->final(c->sw);
+		c->initialized = false;
+		return;
+	}
+
 	c->initialized = false;
 	c->stream_pos = 0;
 	memzero_explicit(c->key, sizeof(c->key));
@@ -293,7 +366,8 @@ static void te200_cipher_final(void *ctx)
 /*
  * Copy logical state only. DMA scratch, physical addresses, and hardware
  * ownership are never shared, so a copied context can rebuild its own
- * transactions independently.
+ * transactions independently. The software context is per-operation, so a
+ * delegated source is forked here instead of being shared.
  */
 static void te200_cipher_copy_state(void *dst_ctx, void *src_ctx)
 {
@@ -302,6 +376,24 @@ static void te200_cipher_copy_state(void *dst_ctx, void *src_ctx)
 
 	if (!dst || !src || dst->tee_algo != src->tee_algo)
 		return;
+
+	if (src->sw) {
+		/*
+		 * alloc_ctx() never sees the key length, so a destination
+		 * allocated by the framework has no software context yet:
+		 * build one the same way init() does.
+		 */
+		if (!dst->sw && te200_cipher_sw_alloc(dst)) {
+			CRYPTO_TRACE("cipher copy_state: no software context");
+			dst->initialized = false;
+			return;
+		}
+		dst->sw->ops->copy_state(dst->sw, src->sw);
+	} else if (dst->sw) {
+		/* The source runs on the engine, so the copy must too. */
+		dst->sw->ops->free_ctx(dst->sw);
+		dst->sw = NULL;
+	}
 
 	dst->encrypt = src->encrypt;
 	dst->initialized = src->initialized;
@@ -617,6 +709,13 @@ static TEE_Result te200_cipher_update(struct drvcrypt_cipher_update *dupdate)
 	    (dupdate->src.length % c->block_size))
 		return TEE_ERROR_BAD_PARAMETERS;
 
+	/* Delegated operation: no engine state, so no transaction lock. */
+	if (c->sw)
+		return c->sw->ops->update(c->sw, dupdate->last,
+					  dupdate->src.data,
+					  dupdate->src.length,
+					  dupdate->dst.data);
+
 	te200_sca_transaction_lock();
 	if (c->chain_mode == TEE_CHAIN_MODE_CTR)
 		res = te200_cipher_do_ctr(c, dupdate->src.data,
@@ -656,6 +755,8 @@ struct te200_cipher_kat {
 	size_t key_len;
 	bool use_iv;
 	const uint8_t *ct;
+	/* Trailing: set only on rows the software backend must serve. */
+	bool software;
 };
 
 static const struct te200_cipher_kat te200_cipher_kats[] = {
@@ -670,6 +771,11 @@ static const struct te200_cipher_kat te200_cipher_kats[] = {
 	{ "aes256-cbc", TEE_ALG_AES_CBC_NOPAD, kat_key32, 32, true,
 	  ct_aes256_cbc },
 	{ "aes256-ctr", TEE_ALG_AES_CTR, kat_key32, 32, true, ct_aes256_ctr },
+	{ "aes192-ecb", TEE_ALG_AES_ECB_NOPAD, kat_key24, 24, false,
+	  ct_aes192_ecb, true },
+	{ "aes192-cbc", TEE_ALG_AES_CBC_NOPAD, kat_key24, 24, true,
+	  ct_aes192_cbc, true },
+	{ "aes192-ctr", TEE_ALG_AES_CTR, kat_key24, 24, true, ct_aes192_ctr, true },
 #endif
 #if defined(CFG_TE200_CIPHER_SM4)
 	{ "sm4-ecb", TEE_ALG_SM4_ECB_NOPAD, kat_key16, 16, false, ct_sm4_ecb },
@@ -699,7 +805,22 @@ static TEE_Result te200_cipher_kat_start(void **ctx,
 		dinit.iv.length = TE200_CIPHER_BLOCK;
 	}
 
-	return te200_cipher_init(&dinit);
+	res = te200_cipher_init(&dinit);
+	if (res)
+		return res;
+
+	/*
+	 * Assert the route, not just the output: a hardware row that silently
+	 * ends up in software would still match its vector while exercising
+	 * nothing, and a delegated row reaching the engine could not have
+	 * worked at all.
+	 */
+	if (!!((struct te200_cipher_ctx *)*ctx)->sw != k->software) {
+		EMSG("TE200 cipher selftest: %s route mismatch", k->name);
+		return TEE_ERROR_GENERIC;
+	}
+
+	return TEE_SUCCESS;
 }
 
 /*
@@ -846,9 +967,8 @@ static TEE_Result te200_cipher_kat_one(const struct te200_cipher_kat *k)
  * copy_state() must yield a context that continues the same stream. Both the
  * source and the copy rebuild their own hardware transactions afterwards.
  */
-static TEE_Result te200_cipher_test_copy_state(void)
+static TEE_Result te200_cipher_test_copy_state(const struct te200_cipher_kat *k)
 {
-	const struct te200_cipher_kat *k = &te200_cipher_kats[0];
 	struct drvcrypt_cipher_update dupdate = { };
 	uint8_t out[sizeof(kat_pt)] = { };
 	uint8_t copy_out[sizeof(kat_pt)] = { };
@@ -967,6 +1087,7 @@ out:
 
 static TEE_Result te200_cipher_selftest(void)
 {
+	const struct te200_cipher_kat *sw = NULL;
 	size_t i = 0;
 	TEE_Result res = TEE_SUCCESS;
 
@@ -986,9 +1107,27 @@ static TEE_Result te200_cipher_selftest(void)
 		}
 	}
 
-	res = te200_cipher_test_copy_state();
+	res = te200_cipher_test_copy_state(&te200_cipher_kats[0]);
 	if (res)
 		return res;
+
+	/*
+	 * The delegated path forks its operation state too. Resolved by
+	 * property rather than by index, so reordering the table cannot
+	 * silently point this at an engine row.
+	 */
+	for (i = 0; i < ARRAY_SIZE(te200_cipher_kats); i++) {
+		if (te200_cipher_kats[i].software &&
+		    te200_cipher_kats[i].algo == TEE_ALG_AES_ECB_NOPAD) {
+			sw = &te200_cipher_kats[i];
+			break;
+		}
+	}
+	if (sw) {
+		res = te200_cipher_test_copy_state(sw);
+		if (res)
+			return res;
+	}
 
 	res = te200_cipher_test_interleave();
 	if (res)

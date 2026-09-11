@@ -3,6 +3,7 @@
 
 #include <io.h>
 #include <initcall.h>
+#include <kernel/delay.h>
 #include <kernel/mutex.h>
 #include <k3_ccu.h>
 #include <k3_sec_eng.h>
@@ -38,14 +39,18 @@
 #define RNG_DMA_DONE		BIT(0)
 #define RNG_DMA_ABORT		BIT(1)
 #define RNG_DMA_CHAN_EN		BIT(0)
-#define K3_RNG_DMA_CTRL_VALUE	U(0x03c60383)
+#define RNG_DMA_CHAN_ACTIVE	BIT(13)
+/* DMA destinations are 16-byte aligned; use a matching 16-byte burst. */
+#define K3_RNG_DMA_CTRL_VALUE	U(0x03c60303)
 #define K3_RNG_DMA_MAX_SIZE	U(0xfff0)
+#define K3_RNG_DMA_MIN_SIZE	U(16)
 #define K3_RNG_DMA_ALIGNMENT	U(16)
 
 #define TRNG_LDO_PU		BIT(6)
 #define TRNG_REG_SEL		BIT(4)
 
-#define K3_RNG_POLL_LOOPS		10000000
+#define K3_RNG_READY_TIMEOUT_US		U(100000)
+#define K3_RNG_DMA_TIMEOUT_US		U(100000)
 #define K3_RNG_WORD_RETRIES		10000
 
 /* OP-TEE's static MMIO mappings must be aligned to SMALL_PAGE_SIZE. */
@@ -77,14 +82,18 @@ static void k3_rng_clear_fifo(void)
 
 static TEE_Result k3_rng_poll_ctrl(uint32_t mask, uint32_t *ctrl)
 {
-	unsigned int retry = 0;
+	uint64_t deadline = timeout_init_us(K3_RNG_READY_TIMEOUT_US);
 
-	for (retry = 0; retry < K3_RNG_POLL_LOOPS; retry++) {
+	while (!timeout_elapsed(deadline)) {
 		*ctrl = io_read32(trng_base + K3_PRNG_CTRL);
 		if (*ctrl & mask)
 			return TEE_SUCCESS;
 		riscv_cpu_pause();
 	}
+	/* Cover a status transition concurrent with the timeout check. */
+	*ctrl = io_read32(trng_base + K3_PRNG_CTRL);
+	if (*ctrl & mask)
+		return TEE_SUCCESS;
 
 	return TEE_ERROR_BUSY;
 }
@@ -192,11 +201,11 @@ static void k3_prng_dma_start(paddr_t dest, size_t size)
 
 static TEE_Result k3_prng_dma_wait(paddr_t dest, size_t size)
 {
+	uint64_t deadline = timeout_init_us(K3_RNG_DMA_TIMEOUT_US);
 	uint32_t status = 0;
 	uint32_t squ_ctrl = 0;
-	unsigned int retry = 0;
 
-	for (retry = 0; retry < K3_RNG_POLL_LOOPS; retry++) {
+	while (!timeout_elapsed(deadline)) {
 		status = io_read32(trng_base + K3_RNG_INT_STATUS);
 		if (status & RNG_DMA_ABORT) {
 			EMSG("K3 PRNG DMA aborted: dest=%#" PRIxPA
@@ -210,15 +219,13 @@ static TEE_Result k3_prng_dma_wait(paddr_t dest, size_t size)
 		squ_ctrl = io_read32(trng_base + K3_RNG_SQU_CTRL);
 		if (!(squ_ctrl & RNG_DMA_CHAN_EN)) {
 			/*
-			 * CHANEN becoming zero is not, by itself, proof that the
-			 * transfer completed.  Re-read status to cover the small
-			 * window where the hardware clears CHANEN before DONE is
-			 * observed by the CPU.
+			 * CHANEN is automatically cleared after a transfer completes.
+			 * CHANACT reports whether the channel is still active. DONE is
+			 * read-clear and may already be gone when CHANEN is observed as 0.
 			 */
-			status = io_read32(trng_base + K3_RNG_INT_STATUS);
 			if (status & RNG_DMA_ABORT)
 				return TEE_ERROR_GENERIC;
-			if (status & RNG_DMA_DONE)
+			if (!(squ_ctrl & RNG_DMA_CHAN_ACTIVE))
 				return TEE_SUCCESS;
 
 			EMSG("K3 PRNG DMA stopped without completion: dest=%#" PRIxPA
@@ -231,7 +238,7 @@ static TEE_Result k3_prng_dma_wait(paddr_t dest, size_t size)
 
 	EMSG("K3 PRNG DMA timeout: dest=%#" PRIxPA " size=%zu status=%#" PRIx32
 	     " squ_ctrl=%#" PRIx32,
-	     dest, size, status, io_read32(trng_base + K3_RNG_SQU_CTRL));
+	     dest, size, status, squ_ctrl);
 	return TEE_ERROR_BUSY;
 }
 
@@ -271,7 +278,7 @@ static size_t k3_prng_dma_contig_len(void *buf, size_t len, paddr_t *pa)
 	size_t dma_len = 0;
 
 	if (!buf || !pa || (begin & (K3_RNG_DMA_ALIGNMENT - 1)) ||
-	    len < K3_RNG_DMA_ALIGNMENT)
+	    len < K3_RNG_DMA_MIN_SIZE)
 		return 0;
 
 	dma_len = MIN(len, (size_t)K3_RNG_DMA_MAX_SIZE);
@@ -299,6 +306,10 @@ static size_t k3_prng_dma_contig_len(void *buf, size_t len, paddr_t *pa)
 		if (ADD_OVERFLOW(page, SMALL_PAGE_SIZE, &page))
 			return 0;
 	}
+
+	/* A page boundary may have reduced the candidate to 16 bytes. */
+	if (dma_len < K3_RNG_DMA_MIN_SIZE)
+		return 0;
 
 	return dma_len;
 }

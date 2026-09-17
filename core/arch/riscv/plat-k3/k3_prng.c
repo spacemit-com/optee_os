@@ -144,6 +144,35 @@ static TEE_Result k3_prng_hw_init(void)
 	return TEE_SUCCESS;
 }
 
+static TEE_Result k3_prng_ensure_initialized(void)
+{
+	TEE_Result res = TEE_SUCCESS;
+	uint32_t ctrl = 0;
+
+	if (!prng_initialized)
+		return k3_prng_hw_init();
+
+	ctrl = io_read32(trng_base + K3_PRNG_CTRL);
+	if (!(ctrl & RNG_EN)) {
+		IMSG("K3 PRNG lost enable state: ctrl=%#" PRIx32, ctrl);
+		goto reinitialize;
+	}
+
+	if (ctrl & PRNG_VALID)
+		return TEE_SUCCESS;
+
+	res = k3_rng_poll_ctrl(PRNG_VALID, &ctrl);
+	if (!res)
+		return TEE_SUCCESS;
+
+	EMSG("K3 PRNG data-valid timeout: ctrl=%#" PRIx32, ctrl);
+
+reinitialize:
+	prng_initialized = false;
+	last_word_valid = false;
+	return k3_prng_hw_init();
+}
+
 static TEE_Result k3_prng_read_word(uint32_t *word)
 {
 	unsigned int retry = 0;
@@ -372,8 +401,8 @@ TEE_Result hw_get_random_bytes(void *buf, size_t len)
 		prng_initialized = false;
 		last_word_valid = false;
 	}
-	if (!res && !prng_initialized)
-		res = k3_prng_hw_init();
+	if (!res)
+		res = k3_prng_ensure_initialized();
 	while (!res && len) {
 		vaddr_t va = (vaddr_t)out;
 		paddr_t pa = 0;

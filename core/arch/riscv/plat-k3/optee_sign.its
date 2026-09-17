@@ -1,0 +1,58 @@
+/*
+ * Signed OP-TEE tee.bin FIT image for Spacemit K3
+ *
+ * Same payload and load/entry pairing as optee.its (see that file for the
+ * address contract with CFG_TDDRAM_START and the secure DTS), with the image
+ * hash upgraded to sha256 and an RSA signature over the resulting config.
+ *
+ * Signed by scripts/sign_tee_bin.py, which mirrors opensbi's itb rule
+ * (Makefile: $(platform_build_itb_dir)/%.itb: $(platform_src_its_dir)/%.its)
+ * and selects this file over optee.its when KEY_DIR is passed:
+ *   scripts/sign_tee_bin.py --key-dir <dir>      ->  optee_sign.itb
+ *   make KEY_DIR=<dir>                           ->  optee_sign.itb
+ *
+ * key-name-hint is uboot_key_prv: it is the name the SPL's own copy of this
+ * key carries (arch/riscv/dts/key/uboot_key_pub.dtsi -> key-uboot_key_prv) and
+ * the one the rest of the chain signs with (opensbi's fw_dynamic_sign.its, the
+ * merged uboot-opensbi-optee_sign.its), because SPL is the verifier. The SDK
+ * key dir stores the same key as uboot_pubkey_prv.*, so KEY_DIR has to be one
+ * of uboot-2022.10/board/spacemit/k3/configs/key or
+ * opensbi/platform/generic/spacemit/key; pass --key-name to the script to sign
+ * with a dedicated TEE key instead (the hint is rewritten in a staged copy,
+ * this file stays the single source of truth).
+ */
+/dts-v1/;
+
+/ {
+	description = "Signed OP-TEE tee.bin FIT image for k3";
+	#address-cells = <2>;
+
+	images {
+		optee {
+			description = "Open Portable TEE";
+			type = "firmware";
+			os = "optee";
+			arch = "riscv";
+			compression = "none";
+			load = <0x1 0x71000000>;
+			entry = <0x1 0x71000000>;
+			data = /incbin/("./tee.bin");
+			hash-1 {
+				algo = "sha256";
+			};
+		};
+	};
+	configurations {
+		default = "config_1";
+
+		config_1 {
+			description = "op-tee FIT config";
+			firmware = "optee";
+			signature-1 {
+				algo = "sha256,rsa2048";
+				key-name-hint = "uboot_key_prv";
+				sign-images = "firmware";
+			};
+		};
+	};
+};

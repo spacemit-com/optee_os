@@ -1,0 +1,48 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/buildtools.mk
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+export ARCH := riscv
+export CROSS_COMPILE ?= riscv64-unknown-linux-gnu-
+export PLATFORM ?= k3
+
+ifeq ($(strip $(PLATFORM)),)
+$(error PLATFORM is empty; set it in scripts/build.sh)
+endif
+
+# optee_os derives its output directory from ARCH and PLATFORM
+# (see Makefile: out-dir := $(O)/$(ARCH)-plat-$(PLATFORM)).
+PLAT_DIR = out/$(ARCH)-plat-$(PLATFORM)
+
+# Get dpkg-buildflags, strip -Wl, prefix and filter flags incompatible with ld
+OPTEE_CFLAGS   = $(shell DEB_BUILD_MAINT_OPTIONS=hardening=+all,-relro dpkg-buildflags --get CFLAGS)
+OPTEE_CPPFLAGS = $(shell DEB_BUILD_MAINT_OPTIONS=hardening=+all,-relro dpkg-buildflags --get CPPFLAGS)
+OPTEE_CXXFLAGS = $(shell DEB_BUILD_MAINT_OPTIONS=hardening=+all,-relro dpkg-buildflags --get CXXFLAGS)
+OPTEE_LDFLAGS  = $(shell DEB_BUILD_MAINT_OPTIONS=hardening=+all,-relro dpkg-buildflags --get LDFLAGS)
+
+%:
+	dh $@
+
+override_dh_auto_clean:
+	$(MAKE) PLATFORM=$(PLATFORM) clean
+
+override_dh_auto_build:
+	CFLAGS='$(OPTEE_CFLAGS)' CPPFLAGS='$(OPTEE_CPPFLAGS)' CXXFLAGS='$(OPTEE_CXXFLAGS)' \
+	LDFLAGS='$(filter-out -f%,$(OPTEE_LDFLAGS:-Wl,%=%))' \
+		$(MAKE) PLATFORM=$(PLATFORM) CFG_RV64_core=y -j$(or $(JOBS),$(shell nproc))
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	mkdir -p $(PLAT_DIR)/core
+	cp -f core/arch/riscv/plat-$(PLATFORM)/optee.its $(PLAT_DIR)/core/
+	if [ -n "$(KEY_DIR)" ]; then \
+		[ -d "$(KEY_DIR)" ] || { echo "KEY_DIR is not a directory: $(KEY_DIR)" >&2; exit 1; }; \
+		awk '/algo = "crc32";/ { sub("crc32", "sha256"); } /firmware = "optee";/ { print; print "\t\t\tsignature-1 {"; print "\t\t\t\talgo = \"sha256,rsa2048\";"; print "\t\t\t\tkey-name-hint = \"uboot_key_prv\";"; print "\t\t\t\tsign-images = \"firmware\";"; print "\t\t\t};"; next } { print }' $(PLAT_DIR)/core/optee.its > $(PLAT_DIR)/core/optee-signed.its; \
+		mkimage -C none -k "$(KEY_DIR)" -f $(PLAT_DIR)/core/optee-signed.its $(PLAT_DIR)/core/optee.itb; \
+	else \
+		mkimage -C none -f $(PLAT_DIR)/core/optee.its $(PLAT_DIR)/core/optee.itb; \
+	fi
+	dh_install

@@ -1,0 +1,1 @@
+out/riscv-plat-${env:PLATFORM}/export-ta_rv64/ta/*.ta lib/optee_armtz/

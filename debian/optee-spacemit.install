@@ -1,0 +1,1 @@
+out/riscv-plat-${env:PLATFORM}/core/optee.itb usr/lib/optee/${env:PLATFORM}/

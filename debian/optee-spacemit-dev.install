@@ -1,0 +1,8 @@
+out/riscv-plat-${env:PLATFORM}/export-ta_rv64/include usr/lib/optee-spacemit-dev/
+out/riscv-plat-${env:PLATFORM}/export-ta_rv64/host_include usr/lib/optee-spacemit-dev/
+out/riscv-plat-${env:PLATFORM}/export-ta_rv64/lib usr/lib/optee-spacemit-dev/
+out/riscv-plat-${env:PLATFORM}/export-ta_rv64/mk usr/lib/optee-spacemit-dev/
+out/riscv-plat-${env:PLATFORM}/export-ta_rv64/scripts usr/lib/optee-spacemit-dev/
+out/riscv-plat-${env:PLATFORM}/export-ta_rv64/keys usr/lib/optee-spacemit-dev/
+out/riscv-plat-${env:PLATFORM}/export-ta_rv64/src usr/lib/optee-spacemit-dev/
+out/riscv-plat-${env:PLATFORM}/export-ta_rv64/ta usr/lib/optee-spacemit-dev/

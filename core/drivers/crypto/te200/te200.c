@@ -102,7 +102,11 @@ static uint32_t te200_host_num(uint32_t cfg1, uint32_t shift, uint32_t mask)
 
 static void te200_log_cfg(uint32_t cfg1)
 {
-	uint32_t v = cfg1;
+	/*
+	 * IMSG is compiled out below TRACE_INFO, which would leave v unused
+	 * and, under CFG_WERROR, break the build.
+	 */
+	__maybe_unused uint32_t v = cfg1;
 
 	IMSG("TE200 cfg: otp_exist=%u otp_init=%u otp_words=%u "
 	     "trng_src=%u hosts: rn=%u aca=%u hash=%u sca=%u",

@@ -163,7 +163,7 @@ static TEE_Result do_gen_keypair(struct ecc_keypair *key, size_t size_bits)
 }
 
 /* ------------------------------------------------------------------ */
-/* Sign — software only until CFG_TE200_ACA_SIGN is enabled           */
+/* Sign — always delegated to the software backend                    */
 /* ------------------------------------------------------------------ */
 
 static TEE_Result do_sign(struct drvcrypt_sign_data *sdata)

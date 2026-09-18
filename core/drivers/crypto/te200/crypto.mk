@@ -21,7 +21,6 @@ CFG_TE200_ACA_DRV ?= $(call cfg-one-enabled,CFG_TE200_ACA_RSA \
 					    CFG_TE200_ACA_ECDSA \
 					    CFG_TE200_ACA_SM2DSA)
 CFG_TE200_ACA_CURVE_SM2P256 ?= $(CFG_TE200_ACA_SM2DSA)
-CFG_TE200_ACA_SIGN ?= n
 CFG_TE200_ACA_SELFTEST ?= n
 # Deliberately breaks ECDSA verify to prove the result came from the ACA
 # engine. Never enable in a shipping build.

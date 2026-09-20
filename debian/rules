@@ -35,14 +35,22 @@ override_dh_auto_build:
 
 override_dh_auto_test:
 
+# The FIT is packed by scripts/sign_tee_bin.py, the same entry point
+# `make KEY_DIR=<dir>` uses, so the deb and a plain build carry the same
+# image. mkimage's exit status cannot be trusted - with a missing key it
+# reports 0 and leaves the configuration unsigned - so the packed image is
+# checked for an unsigned configuration instead.
 override_dh_auto_install:
-	mkdir -p $(PLAT_DIR)/core
-	cp -f core/arch/riscv/plat-$(PLATFORM)/optee.its $(PLAT_DIR)/core/
+	python3 scripts/sign_tee_bin.py --o $(PLAT_DIR) \
+		--out $(PLAT_DIR)/core/optee.itb \
+		$(if $(KEY_DIR),--key-dir $(KEY_DIR))
 	if [ -n "$(KEY_DIR)" ]; then \
-		[ -d "$(KEY_DIR)" ] || { echo "KEY_DIR is not a directory: $(KEY_DIR)" >&2; exit 1; }; \
-		awk '/algo = "crc32";/ { sub("crc32", "sha256"); } /firmware = "optee";/ { print; print "\t\t\tsignature-1 {"; print "\t\t\t\talgo = \"sha256,rsa2048\";"; print "\t\t\t\tkey-name-hint = \"uboot_key_prv\";"; print "\t\t\t\tsign-images = \"firmware\";"; print "\t\t\t};"; next } { print }' $(PLAT_DIR)/core/optee.its > $(PLAT_DIR)/core/optee-signed.its; \
-		mkimage -C none -k "$(KEY_DIR)" -f $(PLAT_DIR)/core/optee-signed.its $(PLAT_DIR)/core/optee.itb; \
-	else \
-		mkimage -C none -f $(PLAT_DIR)/core/optee.its $(PLAT_DIR)/core/optee.itb; \
+		lst=$$(mkimage -l $(PLAT_DIR)/core/optee.itb); \
+		n_sig=$$(printf '%s\n' "$$lst" | grep -c "Sign algo:"); \
+		n_bad=$$(printf '%s\n' "$$lst" | grep -c "Sign value:.*unavailable"); \
+		[ "$$n_sig" -ge 1 ] && [ "$$n_bad" -eq 0 ] || { \
+			echo "ERROR: $(PLAT_DIR)/core/optee.itb is unsigned (signed=$$n_sig, unsigned=$$n_bad); check KEY_DIR ($(KEY_DIR))" >&2; \
+			exit 1; \
+		}; \
 	fi
 	dh_install

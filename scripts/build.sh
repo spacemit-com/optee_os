@@ -22,6 +22,36 @@ IMAGE_NAME="${IMAGE_NAME:-k3-bsp-builder:latest}"
 CROSS_COMPILE="${CROSS_COMPILE:-riscv64-unknown-linux-gnu-}"
 TOOLCHAIN_PATH="${TOOLCHAIN_PATH:-/opt/spacemit-toolchain-linux-glibc-x86_64-v1.2.2/bin}"
 
+# Print the signature the packed image ended up with: the deb rules sign the
+# FIT, so the mkimage listing is what proves it left here signed.
+SIGN_REPORT='
+status=$?
+if [ -n "${KEY_DIR:-}" ]; then
+    ITB="out/riscv-plat-'"$PLATFORM"'/core/optee.itb"
+    echo "[sign] ===== mkimage -l $ITB (signature evidence) ====="
+    mkimage -l "$ITB" 2>/dev/null || true
+fi
+exit $status
+'
+BUILD_DEB_CMD="${BUILD_DEB_CMD}${SIGN_REPORT}"
+
+# KEY_DIR carries the signing keys into the deb build (same contract as
+# opensbi's build.sh): a directory under the source parent is already visible
+# at its /workspace path, anything else is bind-mounted read-only at the same
+# absolute path.
+KEY_DIR_ENV=()
+if [ -n "${KEY_DIR:-}" ]; then
+    KEY_DIR_ABS="$(cd "$KEY_DIR" 2>/dev/null && pwd || echo "$KEY_DIR")"
+    case "$KEY_DIR_ABS" in
+        "$SOURCE_PARENT_DIR"/*)
+            CONTAINER_KEY_DIR="/workspace/${KEY_DIR_ABS#$SOURCE_PARENT_DIR/}" ;;
+        *)
+            CONTAINER_KEY_DIR="$KEY_DIR_ABS"
+            KEY_DIR_ENV=(-v "$KEY_DIR_ABS:$KEY_DIR_ABS:ro") ;;
+    esac
+    KEY_DIR_ENV+=(-e "KEY_DIR=$CONTAINER_KEY_DIR")
+fi
+
 CLEAN=false
 BUILD_DEB=false
 
@@ -35,6 +65,9 @@ while [[ $# -gt 0 ]]; do
             echo "  -c, --clean    Clean before build"
             echo "  -d, --deb      Build DEB packages"
             echo "  -j, --jobs NUM Parallel jobs"
+            echo ""
+            echo "KEY_DIR=DIR signs the packaged optee.itb with the keys in DIR;"
+            echo "when unset the deb carries the unsigned FIT."
             exit 0
             ;;
         *) echo "Unknown option: $1"; exit 1 ;;
@@ -76,6 +109,7 @@ run_docker() {
         -v "$SOURCE_DIR/.passwd:/etc/passwd:ro" \
         -v "$SOURCE_DIR/.group:/etc/group:ro" \
         -u "$(id -u):$(id -g)" \
+        "${KEY_DIR_ENV[@]}" \
         -e ARCH=riscv \
         -e PLATFORM="$PLATFORM" \
         -e CROSS_COMPILE="$CROSS_COMPILE" \

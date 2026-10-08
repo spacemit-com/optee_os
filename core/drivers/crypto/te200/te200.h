@@ -6,6 +6,7 @@
 #ifndef TE200_H
 #define TE200_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <tee_api_types.h>
@@ -38,6 +39,27 @@ TEE_Result te200_plat_set_dma_addr_high(enum te200_dma_engine engine,
 					enum te200_dma_direction dir,
 					paddr_t pa);
 TEE_Result te200_plat_validate_dma_window(void);
+
+/*
+ * The generic driver cannot know how a platform selects the ladder root or
+ * which wrapped-key material its root secret unwraps; both are platform
+ * facts, hence hooks with weak defaults in te200.c.
+ */
+TEE_Result te200_plat_assert_ladder_root(void);
+
+/*
+ * Ladder root data: @eks is the wrapped-key blob the engine unwraps with a
+ * root secret software cannot read (layout in ce_lite_cipher.h); @key_bits
+ * is the length of the unwrapped key, which then lives only inside the
+ * engine.
+ */
+struct te200_ladder_root {
+	const uint8_t *eks;
+	size_t eks_len;
+	uint32_t key_bits;
+};
+
+TEE_Result te200_plat_get_ladder_root(const struct te200_ladder_root **root);
 TEE_Result te200_cache_clean(const void *buf, size_t len);
 TEE_Result te200_cache_invalidate(void *buf, size_t len);
 TEE_Result te200_cache_clean_invalidate(void *buf, size_t len);

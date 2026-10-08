@@ -124,15 +124,18 @@ static TEE_Result sca_wait_done(void)
 }
 
 /*
- * Build the SCA INIT command word from the software context. Only external
- * user keys are supported, so the key type is always SCA_EXT_KEY.
+ * Build the SCA INIT command word from the software context. A user key
+ * (SCA_EXT_KEY) carries its own length; a ladder class (SCA_ROOT_KEY /
+ * SCA_MODEL_KEY) instead says how long the key the ladder unwraps to is.
  */
 static TEE_Result sca_init_cmd(const ce_sca_crypt_t *sctx, uint32_t *cmd,
 			       bool *load_iv)
 {
 	uint32_t chain_mode = CE_ALG_GET_CHAIN_MODE(sctx->alg);
 	ce_algo_t main_alg = CE_ALG_GET_MAIN_ALG(sctx->alg);
-	uint32_t t = SCA_EXT_KEY;
+	uint32_t user_key = sctx->key_type == SCA_EXT_KEY;
+	uint32_t keybits = user_key ? sctx->key.keybits : sctx->ek1bits;
+	uint32_t t = sctx->key_type;
 
 	*load_iv = false;
 
@@ -140,9 +143,9 @@ static TEE_Result sca_init_cmd(const ce_sca_crypt_t *sctx, uint32_t *cmd,
 #if defined(CE_LITE_AES)
 	case CE_MAIN_ALGO_AES:
 		t |= SCA_AES_ALG;
-		if (sctx->key.keybits == 128)
+		if (keybits == 128)
 			t |= SCA_KEY_128;
-		else if (sctx->key.keybits == 256)
+		else if (keybits == 256)
 			t |= SCA_KEY_256;
 		else
 			return TEE_ERROR_BAD_PARAMETERS;
@@ -151,7 +154,7 @@ static TEE_Result sca_init_cmd(const ce_sca_crypt_t *sctx, uint32_t *cmd,
 #if defined(CE_LITE_SM4)
 	case CE_MAIN_ALGO_SM4:
 		t |= SCA_SM4_ALG;
-		if (sctx->key.keybits != 128)
+		if (keybits != 128)
 			return TEE_ERROR_BAD_PARAMETERS;
 		t |= SCA_KEY_128;
 		break;
@@ -190,6 +193,7 @@ static TEE_Result sca_cmd_submit_init(const ce_sca_crypt_t *sctx,
 				      uint32_t key_pa, uint32_t iv_pa)
 {
 	uint32_t cmd = 0;
+	uint32_t i = 0;
 	bool load_iv = false;
 	TEE_Result res = TEE_SUCCESS;
 
@@ -199,7 +203,10 @@ static TEE_Result sca_cmd_submit_init(const ce_sca_crypt_t *sctx,
 
 	if (load_iv && !iv_pa)
 		return TEE_ERROR_BAD_PARAMETERS;
-	if (!key_pa)
+	/* A user key is addressed by caller key_pa; a ladder blob by eks_pa. */
+	if (sctx->key_type == SCA_EXT_KEY && !key_pa)
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (sctx->key_type != SCA_EXT_KEY && !sctx->eks_pa)
 		return TEE_ERROR_BAD_PARAMETERS;
 
 	res = te200_begin_access(NULL);
@@ -209,7 +216,14 @@ static TEE_Result sca_cmd_submit_init(const ce_sca_crypt_t *sctx,
 	te200_lock();
 	sca_ensure_running_locked();
 	IO_WRITE32(SCA_QUE_REG_OFS, cmd);
-	IO_WRITE32(SCA_QUE_REG_OFS, key_pa);
+	if (sctx->key_type == SCA_EXT_KEY) {
+		IO_WRITE32(SCA_QUE_REG_OFS, key_pa);
+	} else {
+		/* ek3, ek2, ek1 in that order, one address word each. */
+		for (i = 0; i < CE_EKS_SLOTS; i++)
+			IO_WRITE32(SCA_QUE_REG_OFS,
+				   sctx->eks_pa + i * CE_EKS_STEP);
+	}
 	if (load_iv)
 		IO_WRITE32(SCA_QUE_REG_OFS, iv_pa);
 	te200_unlock();
@@ -302,6 +316,7 @@ TEE_Result ce_cipher_init(ce_cipher_ctx_t *ctx, ce_algo_t alg)
 	sctx->state = CIPHER_STATE_IDLE;
 	sctx->alg = alg;
 	sctx->blksz = CE_MAX_SCA_BLOCK;
+	sctx->key_type = SCA_EXT_KEY;
 	ctx->crypt = sctx;
 
 	return TEE_SUCCESS;
@@ -367,6 +382,34 @@ TEE_Result ce_cipher_setkey(ce_cipher_ctx_t *ctx, const uint8_t *key,
 
 	pal_memcpy(sctx->key.key, key, keybits >> 3);
 	sctx->key.keybits = keybits;
+	/* A user key supersedes any ladder class: drop the stale state. */
+	sctx->key_type = SCA_EXT_KEY;
+	sctx->eks_pa = 0;
+	sctx->ek1bits = 0;
+	sctx->flags |= CIPHER_KEY_READY_FLAG;
+
+	return TEE_SUCCESS;
+}
+
+TEE_Result ce_cipher_set_seckey(ce_cipher_ctx_t *ctx, uint32_t key_class,
+				uint32_t eks_pa, uint32_t ek1bits)
+{
+	ce_sca_crypt_t *sctx = NULL;
+
+	if (!ctx || !ctx->crypt || !eks_pa)
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (key_class != SCA_ROOT_KEY && key_class != SCA_MODEL_KEY)
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (ek1bits != 128 && ek1bits != 256)
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (CE_ALG_GET_MAIN_ALG(ctx->crypt->alg) != CE_MAIN_ALGO_AES &&
+	    ek1bits != 128)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	sctx = ctx->crypt;
+	sctx->key_type = key_class;
+	sctx->eks_pa = eks_pa;
+	sctx->ek1bits = ek1bits;
 	sctx->flags |= CIPHER_KEY_READY_FLAG;
 
 	return TEE_SUCCESS;
@@ -506,6 +549,14 @@ TEE_Result ce_cipher_set_op_mode(ce_cipher_ctx_t *ctx __unused,
 TEE_Result ce_cipher_setkey(ce_cipher_ctx_t *ctx __unused,
 			    const uint8_t *key __unused,
 			    uint32_t keybits __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
+TEE_Result ce_cipher_set_seckey(ce_cipher_ctx_t *ctx __unused,
+				uint32_t key_class __unused,
+				uint32_t eks_pa __unused,
+				uint32_t ek1bits __unused)
 {
 	return TEE_ERROR_NOT_IMPLEMENTED;
 }

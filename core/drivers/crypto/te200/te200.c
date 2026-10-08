@@ -354,6 +354,27 @@ TEE_Result __weak te200_plat_validate_dma_window(void)
 	return TEE_SUCCESS;
 }
 
+/*
+ * The generic driver cannot know how a platform selects the ladder root, so
+ * the default is "nothing to check". A platform that has a root-source
+ * selector must override this: on such platforms the wrong setting does not
+ * fail, it silently ladders a blank OTP window.
+ */
+TEE_Result __weak te200_plat_assert_ladder_root(void)
+{
+	return TEE_SUCCESS;
+}
+
+/*
+ * No root material without a platform: a wrapped-key blob is only meaningful
+ * where the matching root secret unwraps it, so the generic driver holds none.
+ */
+TEE_Result __weak
+te200_plat_get_ladder_root(const struct te200_ladder_root **root __unused)
+{
+	return TEE_ERROR_NOT_IMPLEMENTED;
+}
+
 TEE_Result te200_dma_addr_prepare(enum te200_dma_engine engine,
 				  enum te200_dma_direction dir,
 				  paddr_t pa, size_t len,

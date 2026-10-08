@@ -41,22 +41,26 @@
 /*
  * SCA cipher capability is platform-owned. The driver only translates the
  * CFG_TE200_* defaults; it must not assume AES, SM4, or a chaining mode.
+ *
+ * Two consumers share the AES-ECB/CBC core: the drvcrypt cipher backend, and
+ * the HUK key-ladder path (te200_sca_root.c), which needs AES but no backend.
+ * SM4 and CTR belong to the cipher backend alone.
  */
-#if defined(CFG_TE200_CIPHER_DRV) && defined(CFG_TE200_HAS_SCA)
+#if defined(CFG_TE200_HAS_SCA) && \
+	(defined(CFG_TE200_CIPHER_DRV) || defined(CFG_TE200_HUK_DERIVE))
 #define CE_LITE_CIPHER
-
-#if defined(CFG_TE200_CIPHER_AES)
 #define CE_LITE_AES
-#endif
 
+/* ECB/CBC NOPAD are the modes this port implements */
+#define CE_LITE_CIPHER_MODE_ECB
+#define CE_LITE_CIPHER_MODE_CBC
+
+#if defined(CFG_TE200_CIPHER_DRV)
 #if defined(CFG_TE200_CIPHER_SM4)
 #define CE_LITE_SM4
 #endif
-
-/* ECB/CBC/CTR NOPAD are the modes this port implements */
-#define CE_LITE_CIPHER_MODE_ECB
-#define CE_LITE_CIPHER_MODE_CBC
 #define CE_LITE_CIPHER_MODE_CTR
+#endif
 #endif
 
 #if defined(CFG_TE200_ACA_DRV) && defined(CFG_TE200_HAS_ACA)

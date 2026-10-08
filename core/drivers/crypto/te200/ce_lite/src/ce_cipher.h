@@ -103,7 +103,10 @@ typedef struct ce_sca_crypt {
 	uint32_t blksz;
 	uint8_t iv[CE_MAX_SCA_BLOCK];
 	ce_operation_t op;
-	cipher_user_key_t key;
+	uint32_t key_type;		/* SCA_EXT_KEY, or a ladder class */
+	cipher_user_key_t key;		/* key_type == SCA_EXT_KEY */
+	uint32_t eks_pa;		/* key_type != SCA_EXT_KEY */
+	uint32_t ek1bits;		/* key_type != SCA_EXT_KEY */
 } ce_sca_crypt_t;
 
 #ifdef __cplusplus

@@ -92,13 +92,13 @@ CFG_TE200_CIPHER_DRV ?= y
 # switches (HAS_HASH / HASH_SHA* / HASH_SM3 / HASH_SELFTEST).
 
 CFG_TEE_CORE_DEBUG ?= n
-# Read-only GEU/eFuse access.
+# Read-only GEU/eFuse access, for the boot-gate chip ID.
 CFG_K3_EFUSE ?= y
 
-# Boot with a public development HUK when the fuses are blank. Insecure: every
-# subkey becomes reproducible from the source tree. Required for bring-up on
-# unfused boards, since CFG_REE_FS_TA routes TA loading through the HUK.
-CFG_K3_HUK_ALLOW_UNFUSED ?= y
+# Derive every HUK subkey (secure storage, RPMB, die ID, TA encryption) inside
+# the TE200 engine, keyed by the eFuse bank1 HUK through the SCA key ladder, so
+# the HUK never enters software. Requires SCA, not the cipher backend.
+CFG_TE200_HUK_DERIVE ?= y
 
 CFG_TEE_CORE_LOG_LEVEL ?= 4
 
@@ -123,3 +123,7 @@ CFG_CORE_HEAP_SIZE ?= 0x30000
 CFG_SHMEM_START ?= 0x172000000
 CFG_SHMEM_SIZE ?= 0X1000000
 CFG_DTB_MAX_SIZE ?= 0x11000
+# Static mmap registry slots: riscv default 13 (+4 core entries) is
+# exhausted once CFG_16550_UART adds two IO windows, failing TE200's
+# late core_mmu_add_mapping() silently.
+CFG_MMAP_REGIONS ?= 16

@@ -14,6 +14,8 @@
  * must never be mixed: flat 0x120 is bank9 while register 0x124 is bank1.
  */
 
+#include <assert.h>
+#include <inttypes.h>
 #include <io.h>
 #include <k3_ccu.h>
 #include <k3_efuse.h>
@@ -22,6 +24,7 @@
 #include <mm/core_memprot.h>
 #include <platform_config.h>
 #include <string.h>
+#include <string_ext.h>
 #include <trace.h>
 
 #define GEU_CONFIG		0x004
@@ -50,7 +53,6 @@ static const uint16_t bank_offset[K3_EFUSE_BANK_COUNT] = {
 static struct mutex efuse_mu = MUTEX_INITIALIZER;
 
 static uint8_t bank_cache[K3_EFUSE_BANK_COUNT][K3_EFUSE_BANK_BYTES];
-static uint32_t cached_status;
 static bool cache_valid;
 
 static vaddr_t efuse_base(void)
@@ -129,7 +131,6 @@ static TEE_Result efuse_load_all(void)
 			memcpy(&bank_cache[bank][word * 4], &v, sizeof(v));
 		}
 
-	cached_status = io_read32(va + EFUSE_STATUS);
 	cache_valid = true;
 
 	return TEE_SUCCESS;
@@ -154,18 +155,40 @@ TEE_Result k3_efuse_read_bank(unsigned int bank,
 	return res;
 }
 
-TEE_Result k3_efuse_read_status(uint32_t *status)
+TEE_Result k3_efuse_read_chip_id(uint8_t chip_id[K3_EFUSE_CHIP_ID_BYTES])
 {
+	uint8_t bank[K3_EFUSE_BANK_BYTES] = { };
+	uint64_t id = 0;
 	TEE_Result res = TEE_SUCCESS;
 
-	if (!status)
+	static_assert(sizeof(id) == K3_EFUSE_CHIP_ID_BYTES);
+	/* The ID spans bank bytes 23..31, so the bank must be that long. */
+	static_assert(K3_EFUSE_BANK_BYTES >= 24 + K3_EFUSE_CHIP_ID_BYTES);
+
+	if (!chip_id)
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	mutex_lock(&efuse_mu);
-	res = efuse_load_all();
-	if (!res)
-		*status = cached_status;
-	mutex_unlock(&efuse_mu);
+	res = k3_efuse_read_bank(K3_EFUSE_BANK_CHIP_ID, bank);
+	if (res) {
+		EMSG("chip id: bank%u read failed: 0x%08"PRIx32,
+		     K3_EFUSE_BANK_CHIP_ID, res);
+		goto out;
+	}
+
+	/*
+	 * Fuse layout: the top bits sit in bytes 24..31 (little-endian) and
+	 * the lowest bit is bit 7 of byte 23, so the byte range is shifted up
+	 * by one. The programming scheme caps the ID at 61 bits.
+	 */
+	memcpy(&id, bank + 24, sizeof(id));
+	id <<= 1;
+	id |= (bank[23] & 0x80) >> 7;
+
+	memcpy(chip_id, &id, sizeof(id));
+
+out:
+	memzero_explicit(&id, sizeof(id));
+	memzero_explicit(bank, sizeof(bank));
 
 	return res;
 }

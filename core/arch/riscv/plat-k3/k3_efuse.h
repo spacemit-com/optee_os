@@ -17,9 +17,17 @@
 #define K3_EFUSE_BANK_BYTES	32U
 #define K3_EFUSE_BANK_COUNT	12U
 
-/* Banks holding device secrets. */
+/* Banks holding device secrets. Nothing reads them in software: the ladder
+ * consumes the HUK inside the engine, and the OEM bank is not used at all. */
 #define K3_EFUSE_BANK_HUK	1U	/* 256-bit, SoC vendor */
-#define K3_EFUSE_BANK_SSK	2U	/* 256-bit, OEM */
+
+/*
+ * Device identity, from the die-specific chip ID fuses in bank 7
+ * (bit 191..251). Truncated to 61 bits by the programming scheme, so it is
+ * not a secret: it is only an identifier that differs between dies.
+ */
+#define K3_EFUSE_BANK_CHIP_ID		7U
+#define K3_EFUSE_CHIP_ID_BYTES		8U
 
 /*
  * Read one 32-byte fuse bank.
@@ -31,7 +39,11 @@
 TEE_Result k3_efuse_read_bank(unsigned int bank,
 			      uint8_t buf[K3_EFUSE_BANK_BYTES]);
 
-/* Raw EFUSE_STATUS, carrying the per-bank lock bits in [28:14]. */
-TEE_Result k3_efuse_read_status(uint32_t *status);
+/*
+ * Read the chip ID as the 8 bytes that go into key derivation input, in the
+ * die's own fuse order (little-endian u64).
+ * Returns TEE_ERROR_ITEM_NOT_FOUND when the fuse is unreadable.
+ */
+TEE_Result k3_efuse_read_chip_id(uint8_t chip_id[K3_EFUSE_CHIP_ID_BYTES]);
 
 #endif /* K3_EFUSE_H */

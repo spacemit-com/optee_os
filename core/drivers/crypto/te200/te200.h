@@ -6,6 +6,7 @@
 #ifndef TE200_H
 #define TE200_H
 
+#include <kernel/huk_subkey.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -41,22 +42,64 @@ TEE_Result te200_plat_set_dma_addr_high(enum te200_dma_engine engine,
 TEE_Result te200_plat_validate_dma_window(void);
 
 /*
- * The generic driver cannot know how a platform selects the ladder root or
- * which wrapped-key material its root secret unwraps; both are platform
- * facts, hence hooks with weak defaults in te200.c.
+ * Platform policy for the HUK ladder path (te200_huk.c, te200_sca_root.c).
+ * Weak defaults live in te200.c; the platform provides the real ones because
+ * both answers are platform facts: which register selects the ladder root and
+ * which wrapped-key material the platform's ladder root unwraps.
  */
 TEE_Result te200_plat_assert_ladder_root(void);
 
 /*
- * Ladder root data: @eks is the wrapped-key blob the engine unwraps with a
- * root secret software cannot read (layout in ce_lite_cipher.h); @key_bits
- * is the length of the unwrapped key, which then lives only inside the
- * engine.
+ * Whether the HUK is burned, as told by the fingerprint measured under the
+ * ladder root:
+ * TE200_HUK_BURN_UNKNOWN  no known-answer data, or the fingerprint read failed
+ * TE200_HUK_UNBURNED    fingerprint matches the zero root
+ * TE200_HUK_BURNED        fingerprint differs from the zero root
+ */
+#define TE200_HUK_BURN_UNKNOWN	0
+#define TE200_HUK_UNBURNED	1
+#define TE200_HUK_BURNED	2
+
+/*
+ * Whether the ladder root is burned, one of TE200_HUK_BURN_* above. Measured
+ * once and cached internally: the root cannot change at runtime.
+ */
+int te200_plat_huk_root_state(void);
+
+/*
+ * Lifecycle gate for the boot, called once from a late driver initcall with
+ * the facts the generic driver can own. Everything else (lifecycle state,
+ * per-bank burned flags, secure-boot fuses) is platform policy. The weak
+ * default in te200.c allows the boot, so platforms without a lifecycle
+ * concept keep the previous behavior.
+ *
+ * @chip_id_burned  platform chip ID read back non-zero
+ * @root_state      whether the HUK is burned, one of TE200_HUK_BURN_*
+ */
+TEE_Result te200_plat_boot_gate(bool chip_id_burned, int root_state);
+
+/*
+ * Ladder root data. All of it is platform data rather than driver logic: the
+ * wrapped-key material is only meaningful where the matching root secret
+ * unwraps it, so both it and the known-answer values measured under it differ
+ * between platforms.
+ *
+ * @eks is the wrapped-key blob the engine unwraps with a root secret software
+ * cannot read (layout in ce_lite_cipher.h); @key_bits is the length of the
+ * unwrapped key, which then lives only inside the engine.
+ *
+ * @kat_plain and @kat_zero_root are the zero-root probe shared by the boot
+ * self-test and the boot gate: fingerprint = ladder(@kat_plain), compared
+ * against @kat_zero_root, the answer when the root secret is all zero.
+ * There is deliberately no known answer for a real root: with a per-device
+ * HUK no frozen value can match more than one board.
  */
 struct te200_ladder_root {
 	const uint8_t *eks;
 	size_t eks_len;
 	uint32_t key_bits;
+	const uint8_t *kat_plain;
+	const uint8_t *kat_zero_root;
 };
 
 TEE_Result te200_plat_get_ladder_root(const struct te200_ladder_root **root);

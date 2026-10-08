@@ -1,3 +1,17 @@
+# CFG_TE200_HUK_DERIVE is served by te200_huk.c, which lives in this driver
+# directory and is only compiled when the driver is. Its platform side, the
+# ladder root in k3_te200.c, follows the same config. A build that asks for the
+# ladder without the engine could only fail later, at link time, on
+# te200_plat_huk_root_state(); refuse it here where the cause is visible.
+ifneq ($(CFG_TE200_HUK_DERIVE),)
+ifneq ($(CFG_TE200_HUK_DERIVE),n)
+ifeq ($(CFG_TE200_CRYPTO_DRIVER),y)
+else
+$(error CFG_TE200_HUK_DERIVE requires CFG_TE200_CRYPTO_DRIVER)
+endif
+endif
+endif
+
 ifeq ($(CFG_TE200_CRYPTO_DRIVER),y)
 $(call force,CFG_CRYPTO_DRIVER,y)
 
@@ -6,6 +20,20 @@ CFG_CRYPTO_DRIVER_DEBUG ?= $(CFG_TE200_CE_LITE_DEBUG)
 
 CFG_TE200_HASH_DRV ?= n
 CFG_TE200_CIPHER_DRV ?= n
+
+# HUK subkey derivation through the SCA key ladder: overrides
+# huk_subkey_derive() without registering a drvcrypt provider, so it needs the
+# SCA capability but not the cipher backend.
+CFG_TE200_HUK_DERIVE ?= n
+ifeq ($(CFG_TE200_HUK_DERIVE),y)
+$(call force,CFG_TE200_HAS_SCA,y,Mandated by CFG_TE200_HUK_DERIVE)
+endif
+
+# Boot self-test for the HUK path (RFC 4493 vectors, ladder and KDF known
+# answers). Off means the software-keyed CMAC test back end and the platform
+# KAT blobs that only serve the self-test are compiled out; the boot gate
+# keeps its own zero-root probe either way.
+CFG_TE200_HUK_SELFTEST ?= n
 CFG_TE200_ACA_RSA ?= n
 CFG_TE200_ACA_ECDSA ?= n
 CFG_TE200_ACA_SM2DSA ?= n

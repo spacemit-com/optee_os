@@ -366,6 +366,16 @@ TEE_Result __weak te200_plat_assert_ladder_root(void)
 }
 
 /*
+ * Platforms without a lifecycle concept keep booting: the gate is strictly
+ * opt-in and only a platform override may refuse.
+ */
+TEE_Result __weak te200_plat_boot_gate(bool chip_id_burned __unused,
+				       int root_state __unused)
+{
+	return TEE_SUCCESS;
+}
+
+/*
  * No root material without a platform: a wrapped-key blob is only meaningful
  * where the matching root secret unwraps it, so the generic driver holds none.
  */

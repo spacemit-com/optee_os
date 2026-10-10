@@ -7,12 +7,16 @@
 
 #include <mm/core_mmu.h>
 #include <mm/core_memprot.h>
+#include <inttypes.h>
 #include <platform_config.h>
 #include <console.h>
 #include <initcall.h>
 #include <io.h>
+#include <kernel/boot.h>
 #include <kernel/panic.h>
 #include <k3_ccu.h>
+#include <k3_lcs.h>
+#include <trace.h>
 #ifdef CFG_RPMB_FS
 #include <stdbool.h>
 #include <tee/tee_fs.h>
@@ -29,6 +33,50 @@
 #include <k3_pinctrl.h>
 #endif
 #define IO_PWR_DOMAIN_1V8EN	BIT(2)
+
+void plat_primary_init_early(void)
+{
+	/* Restrict early boot logs until the LCS policy is available. */
+	trace_set_level(TRACE_ERROR);
+}
+
+static uint32_t k3_lcs_trace_level(enum k3_lcs lcs)
+{
+	switch (lcs) {
+	case K3_LCS_CM:
+		return TRACE_FLOW;
+	case K3_LCS_DM:
+	case K3_LCS_SP: /* SP is the FA lifecycle state on K3. */
+		return TRACE_INFO;
+	case K3_LCS_RMA:
+		return TRACE_FLOW;
+	default:
+		/* Unknown or malformed lifecycle data fails closed. */
+		return TRACE_ERROR;
+	}
+}
+
+static TEE_Result k3_init_runtime_trace_level(void)
+{
+	enum k3_lcs lcs = K3_LCS_UNKNOWN;
+	uint32_t level = TRACE_ERROR;
+	TEE_Result res = TEE_SUCCESS;
+
+#ifdef CFG_K3_EFUSE
+	res = k3_lcs_get(&lcs);
+#endif
+	if (!res)
+		level = k3_lcs_trace_level(lcs);
+
+	trace_set_level(level);
+
+	if (res)
+		EMSG("K3 LCS log policy: unable to read LCS (0x%08" PRIx32 ")",
+		     res);
+
+	return TEE_SUCCESS;
+}
+preinit_early(k3_init_runtime_trace_level);
 
 register_phys_mem(MEM_AREA_IO_SEC, APB2CLOCK_BASE, APB2CLOCK_SIZE);
 register_phys_mem(MEM_AREA_IO_NSEC, APBCLOCK_BASE, APBCLOCK_SIZE);

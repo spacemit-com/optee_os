@@ -324,8 +324,15 @@ static TEE_Result bignum_to_ce_bn(struct bignum *src, ce_bn_t *bn)
 	uint8_t *buf = NULL;
 	TEE_Result res;
 
-	if (!len)
-		return TEE_ERROR_BAD_PARAMETERS;
+	if (!len) {
+		const uint8_t zero = 0;
+
+		/* c mod p/q may be zero even for a valid RSA representative. */
+		res = ce_bn_init(bn);
+		if (!res)
+			res = ce_bn_import(bn, &zero, sizeof(zero));
+		return res;
+	}
 
 	buf = malloc(len);
 	if (!buf)

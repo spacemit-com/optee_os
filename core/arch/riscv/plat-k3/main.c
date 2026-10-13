@@ -13,6 +13,11 @@
 #include <io.h>
 #include <kernel/panic.h>
 #include <k3_ccu.h>
+#ifdef CFG_RPMB_FS
+#include <stdbool.h>
+#include <tee/tee_fs.h>
+#include "../../../drivers/crypto/te200/te200.h"
+#endif
 #include <util.h>
 
 #ifdef CFG_MMP_RTC
@@ -169,3 +174,24 @@ void plat_console_init(void)
 	register_serial_console(&console_data.chip);
 }
 #endif /* CFG_16550_UART */
+
+#ifdef CFG_RPMB_FS
+/*
+ * Gate the RPMB key write on a burnt HUK only. The HUK never enters software
+ * (the SCA ladder consumes it inside the engine), so the fact is read from the
+ * ladder-root fingerprint: UNKNOWN (probe failed, or no known-answer data) and
+ * UNBURNED (zero root) both refuse, i.e. fail closed.
+ */
+bool plat_rpmb_key_is_ready(void)
+{
+#ifdef CFG_TE200_HUK_DERIVE
+	return te200_plat_huk_root_state() == TE200_HUK_BURNED;
+#else
+	/*
+	 * No ladder means no HUK-sourced RPMB key: report not-ready rather than
+	 * referencing a probe this build does not contain.
+	 */
+	return false;
+#endif
+}
+#endif /* CFG_RPMB_FS */

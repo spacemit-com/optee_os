@@ -26,6 +26,19 @@ struct tee_file_handle;
 struct tee_pobj;
 
 /*
+ * Identity and key state of the RPMB device OP-TEE is bound to. Kept outside
+ * the CFG_RPMB_FS guards: it is the ABI of PTA_CMD_GET_RPMB_INFO, which must
+ * be declarable even when RPMB is disabled.
+ */
+struct tee_rpmb_info {
+	uint8_t cid[16];
+	uint8_t dev_type;	/* OPTEE_RPC_RPMB_EMMC (0) or _UFS (1) */
+	uint8_t key_verified;	/* 1 = RPMB key written and verified */
+	uint8_t reserved[2];	/* zeroed, keeps the ABI 4-byte aligned */
+	uint32_t wr_cnt;	/* write counter, valid once key_verified */
+};
+
+/*
  * tee_fs implements a POSIX like secure file system with GP extension
  */
 struct tee_file_operations {
@@ -61,6 +74,7 @@ extern const struct tee_file_operations rpmb_fs_ops;
 TEE_Result tee_rpmb_fs_raw_open(const char *fname, bool create,
 				struct tee_file_handle **fh);
 TEE_Result tee_rpmb_reinit(void);
+TEE_Result tee_rpmb_get_info(struct tee_rpmb_info *info);
 
 /**
  * Weak function which can be overridden by platforms to indicate that the RPMB
@@ -71,6 +85,13 @@ bool plat_rpmb_key_is_ready(void);
 #else
 static inline TEE_Result tee_rpmb_reinit(void)
 {
+	return TEE_ERROR_STORAGE_NOT_AVAILABLE;
+}
+
+static inline TEE_Result tee_rpmb_get_info(struct tee_rpmb_info *info)
+{
+	(void)info;
+
 	return TEE_ERROR_STORAGE_NOT_AVAILABLE;
 }
 #endif

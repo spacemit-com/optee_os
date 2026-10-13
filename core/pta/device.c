@@ -15,6 +15,7 @@
 #include <kernel/stmm_sp.h>
 #include <kernel/tee_ta_manager.h>
 #include <pta_device.h>
+#include <string.h>
 #include <tee/tee_fs.h>
 #include <tee/uuid.h>
 #include <user_ta_header.h>
@@ -129,6 +130,29 @@ static TEE_Result invoke_command(void *pSessionContext __unused,
 			rflags = TA_FLAG_DEVICE_ENUM_TEE_STORAGE_PRIVATE;
 
 		break;
+	case PTA_CMD_GET_RPMB_INFO: {
+		struct tee_rpmb_info info;
+
+		if (!IS_ENABLED(CFG_RPMB_FS))
+			return TEE_ERROR_NOT_IMPLEMENTED;
+		if (nParamTypes !=
+		    TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_OUTPUT,
+				    TEE_PARAM_TYPE_NONE,
+				    TEE_PARAM_TYPE_NONE,
+				    TEE_PARAM_TYPE_NONE))
+			return TEE_ERROR_BAD_PARAMETERS;
+		if (pParams[0].memref.size < sizeof(info))
+			return TEE_ERROR_SHORT_BUFFER;
+
+		res = tee_rpmb_get_info(&info);
+		if (res)
+			return TEE_ERROR_STORAGE_NOT_AVAILABLE;
+
+		memcpy(pParams[0].memref.buffer, &info, sizeof(info));
+		pParams[0].memref.size = sizeof(info);
+
+		return TEE_SUCCESS;
+	}
 	default:
 		return TEE_ERROR_NOT_IMPLEMENTED;
 	}

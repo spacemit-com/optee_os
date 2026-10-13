@@ -27,4 +27,19 @@
 #define PTA_CMD_GET_DEVICES_SUPP	0x1 /* after tee-supplicant run */
 #define PTA_CMD_GET_DEVICES_RPMB	0x2 /* probe for RPMB */
 
+/*
+ * Get the RPMB device identity and key state OP-TEE is bound to
+ *
+ * [out]     memref[0]        struct tee_rpmb_info (16-byte CID, device kind,
+ *                            key_verified flag, write counter)
+ *
+ * Return codes:
+ * TEE_SUCCESS - Invoke command success
+ * TEE_ERROR_STORAGE_NOT_AVAILABLE - no usable RPMB device
+ * TEE_ERROR_NOT_IMPLEMENTED - RPMB support is disabled (CFG_RPMB_FS=n)
+ * TEE_ERROR_SHORT_BUFFER - Output buffer size less than required
+ * TEE_ERROR_BAD_PARAMETERS - Incorrect input param
+ */
+#define PTA_CMD_GET_RPMB_INFO		0x3
+
 #endif /* __PTA_DEVICE_H */

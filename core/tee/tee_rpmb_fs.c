@@ -233,6 +233,8 @@ struct rpmb_raw_data {
 
 #define RPMB_EMMC_CID_SIZE 16
 #define RPMB_CID_SIZE RPMB_EMMC_CID_SIZE
+/* The PTA ABI (struct tee_rpmb_info) hardcodes a 16-byte CID. */
+_Static_assert(RPMB_CID_SIZE == 16, "PTA ABI expects a 16-byte RPMB CID");
 struct rpmb_dev_info {
 	uint8_t cid[RPMB_CID_SIZE];
 
@@ -1389,6 +1391,34 @@ TEE_Result tee_rpmb_reinit(void)
 	mutex_unlock(&rpmb_mutex);
 
 	return res;
+}
+
+/*
+ * Report the RPMB device OP-TEE is bound to: the CID that went into the key
+ * derivation and the device kind. Re-runs the probe (idempotent once the key
+ * is verified) so a caller can obtain the identity without reading it out of
+ * a debug trace.
+ */
+TEE_Result tee_rpmb_get_info(struct tee_rpmb_info *info)
+{
+	TEE_Result res = TEE_SUCCESS;
+
+	if (!info)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	res = tee_rpmb_reinit();
+	if (res)
+		return res;
+	if (!rpmb_ctx)
+		return TEE_ERROR_STORAGE_NOT_AVAILABLE;
+
+	memset(info, 0, sizeof(*info));
+	memcpy(info->cid, rpmb_ctx->cid, sizeof(info->cid));
+	info->dev_type = rpmb_ctx->dev_type;
+	info->key_verified = rpmb_ctx->key_verified;
+	info->wr_cnt = rpmb_ctx->wr_cnt;
+
+	return TEE_SUCCESS;
 }
 
 /*

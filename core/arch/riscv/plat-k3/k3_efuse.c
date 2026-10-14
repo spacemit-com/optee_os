@@ -4,14 +4,12 @@
  *
  * Brief   Read-only K3 GEU/eFuse driver.
  *
- * Mirrors the read path of the U-Boot driver
- * (uboot-2022.10/drivers/misc/spacemit_k1x_efuse.c). The burn path is
- * deliberately absent: fuses are programmed during manufacturing from U-Boot,
- * and secure world only consumes them.
+ * The burn path is deliberately absent: fuses are programmed once during
+ * manufacturing, and secure world only consumes them.
  *
- * Bank offsets below are *register* offsets. U-Boot's program_efuse() uses a
- * different, flat struct efuse_data offset space (bank N at N * 32). The two
- * must never be mixed: flat 0x120 is bank9 while register 0x124 is bank1.
+ * Bank offsets below are *register* offsets. The flat efuse_data offset space
+ * used by the programming tool places bank N at N * 32, so the two must never
+ * be mixed: flat 0x120 is bank9 while register 0x124 is bank1.
  */
 
 #include <assert.h>
@@ -36,7 +34,7 @@
 #define GEU_CONFIG_RELOAD_REQ	0x0c424000
 #define GEU_CONFIG_RELOAD_GO	0x0c024000
 
-/* Settling time between the two GEU_CONFIG writes, per the U-Boot driver. */
+/* Settling time between the two GEU_CONFIG writes. */
 #define RELOAD_SETTLE_US	200000
 /* Upper bound on the FUSE_READY poll. */
 #define RELOAD_READY_US		3000000
@@ -126,7 +124,7 @@ static TEE_Result efuse_load_all(void)
 			/*
 			 * Fuse words are little-endian on the bus; store the
 			 * byte stream so a bank reads back in the same order
-			 * U-Boot burned it.
+			 * it was burned.
 			 */
 			memcpy(&bank_cache[bank][word * 4], &v, sizeof(v));
 		}
@@ -191,4 +189,29 @@ out:
 	memzero_explicit(bank, sizeof(bank));
 
 	return res;
+}
+
+TEE_Result k3_efuse_read_lock_bits(uint16_t *mask)
+{
+	uint8_t bank[K3_EFUSE_BANK_BYTES] = { };
+	TEE_Result res = TEE_SUCCESS;
+
+	if (!mask)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	res = k3_efuse_read_bank(K3_EFUSE_BANK_LOCK, bank);
+	if (res) {
+		EMSG("lock bits: bank%u read failed: 0x%08"PRIx32,
+		     K3_EFUSE_BANK_LOCK, res);
+		return res;
+	}
+
+	/*
+	 * hwlock[2] sits at bank6 bytes 0..1, little-endian, one bit per
+	 * bank: bit i locks bank i.
+	 */
+	*mask = (uint16_t)(bank[0] | (bank[1] << 8));
+	memzero_explicit(bank, sizeof(bank));
+
+	return TEE_SUCCESS;
 }

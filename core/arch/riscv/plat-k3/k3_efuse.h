@@ -4,8 +4,9 @@
  *
  * Brief   Read-only K3 GEU/eFuse access.
  *
- * Secure world never burns fuses: manufacturing programs them from U-Boot.
- * Only the read path is implemented here by design.
+ * Fuses are programmed once during manufacturing; secure world never burns
+ * them and only consumes them. The read path is all that is implemented here
+ * by design.
  */
 
 #ifndef K3_EFUSE_H
@@ -20,6 +21,18 @@
 /* Banks holding device secrets. Nothing reads them in software: the ladder
  * consumes the HUK inside the engine, and the OEM bank is not used at all. */
 #define K3_EFUSE_BANK_HUK	1U	/* 256-bit, SoC vendor */
+#define K3_EFUSE_BANK_SSK	2U	/* 256-bit, OEM vendor, consumed by the ladder */
+#define K3_EFUSE_BANK_CDPKH	3U	/* 256-bit chip debug public key hash */
+#define K3_EFUSE_BANK_ROTPKH	4U	/* 256-bit root of trust public key hash */
+#define K3_EFUSE_BANK_ARCN	5U	/* 256-bit anti-rollback counter */
+
+/*
+ * Bank 6 carries the per-bank hardware locks in its first 16 bits
+ * (hwlock[2]), followed by the lifecycle word at byte 4. Bit i locks bank i,
+ * with 1 meaning locked. The lock is write-once: a set bit cannot be cleared.
+ */
+#define K3_EFUSE_BANK_LOCK	6U
+#define K3_EFUSE_LOCK_BIT(bank)	(1U << (bank))
 
 /*
  * Device identity, from the die-specific chip ID fuses in bank 7
@@ -45,5 +58,12 @@ TEE_Result k3_efuse_read_bank(unsigned int bank,
  * Returns TEE_ERROR_ITEM_NOT_FOUND when the fuse is unreadable.
  */
 TEE_Result k3_efuse_read_chip_id(uint8_t chip_id[K3_EFUSE_CHIP_ID_BYTES]);
+
+/*
+ * Read the per-bank hardware lock bits (bank 6, low 16 bits). Bit i of *mask
+ * is set when bank i is locked. Reuses the cached bank read, so it costs no
+ * extra hardware sequence.
+ */
+TEE_Result k3_efuse_read_lock_bits(uint16_t *mask);
 
 #endif /* K3_EFUSE_H */

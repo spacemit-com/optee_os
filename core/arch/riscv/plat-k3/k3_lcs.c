@@ -37,6 +37,27 @@
 #define K3_EFUSE_SECURE_BOOT_BYTE	10U
 #define K3_EFUSE_SECURE_BOOT_MASK	0x08U
 
+/*
+ * SP lock policy. Bank locks live in bank6's hwlock[2] (bit i locks bank i):
+ * locked HUK/SSK/ROTPKH means the trust roots cannot be re-burned; the ARCN
+ * counter and the LCS word itself must stay writable or secure updates and
+ * the lifecycle state machine break.
+ *
+ * CDPKH is required unconditionally, including when bank3 is still blank.
+ * Locking does not burn a debug root, it only forbids later writes, so an
+ * unprovisioned part can keep bank3 empty and still meet this. Leaving it
+ * unlocked is what makes late provisioning possible: an empty bank takes any
+ * OR-written value, so an attacker could install a debug root of their own
+ * and self-sign a secure-debug token.
+ */
+#define K3_SP_LOCK_ROOTS	(K3_EFUSE_LOCK_BIT(K3_EFUSE_BANK_HUK) | \
+				 K3_EFUSE_LOCK_BIT(K3_EFUSE_BANK_SSK) | \
+				 K3_EFUSE_LOCK_BIT(K3_EFUSE_BANK_CDPKH) | \
+				 K3_EFUSE_LOCK_BIT(K3_EFUSE_BANK_ROTPKH))
+#define K3_SP_LOCK_FORBIDDEN	(K3_EFUSE_LOCK_BIT(K3_EFUSE_BANK_ARCN) | \
+				 K3_EFUSE_LOCK_BIT(K3_EFUSE_BANK_LOCK))
+#define K3_SP_LOCK_BANK0	K3_EFUSE_LOCK_BIT(K3_EFUSE_BANK_CFG)
+
 static unsigned int popcount3(uint32_t v)
 {
 	v &= 7;
@@ -109,20 +130,70 @@ static bool k3_secure_boot_fused(void)
 	return fused;
 }
 
-TEE_Result k3_lcs_assert_boot_allowed(bool chip_id_burned, int root_state)
+/*
+ * SP-stage bank-lock assertion. Fails closed when a trust root is writable;
+ * a counter/policy bank being locked is only a warning because it disables
+ * secure updates or over-constrains manufacturing, it is not an immediate
+ * compromise.
+ */
+static TEE_Result k3_sp_lock_check(uint16_t lock_mask)
 {
-	static bool warned_insecure = false;
-	static bool warned_zero_root = false;
-	enum k3_lcs lcs = K3_LCS_UNKNOWN;
-	TEE_Result res = TEE_SUCCESS;
+	if ((lock_mask & K3_SP_LOCK_ROOTS) != K3_SP_LOCK_ROOTS) {
+		EMSG("LCS: SP requires the HUK/SSK/CDPKH/ROTPKH banks locked, "
+		     "refusing to boot (lock_mask=0x%04x)",
+		     (unsigned int)lock_mask);
+		return TEE_ERROR_SECURITY;
+	}
 
-	res = k3_lcs_get(&lcs);
+	if (lock_mask & K3_SP_LOCK_FORBIDDEN)
+		EMSG("LCS: WARNING - SP with ARCN and/or the LCS bank locked "
+		     "(lock_mask=0x%04x), secure updates are disabled",
+		     (unsigned int)lock_mask);
+
+	if (lock_mask & K3_SP_LOCK_BANK0)
+		EMSG("LCS: WARNING - SP with the policy bank (bank0) locked");
+
+	return TEE_SUCCESS;
+}
+
+/* Gather the fuse facts the boot gate consumes. */
+static TEE_Result k3_collect_facts(enum k3_lcs *lcs, bool *secure_boot_fused,
+				   uint16_t *lock_mask)
+{
+	TEE_Result res = k3_lcs_get(lcs);
+
 	if (res) {
 		EMSG("LCS: state unreadable (0x%08"PRIx32"), "
 		     "refusing to boot",
 		     res);
 		return res;
 	}
+
+	*secure_boot_fused = k3_secure_boot_fused();
+	res = k3_efuse_read_lock_bits(lock_mask);
+	if (res) {
+		EMSG("LCS: lock bits unreadable (0x%08"PRIx32"), "
+		     "refusing to boot",
+		     res);
+		return TEE_ERROR_SECURITY;
+	}
+
+	return TEE_SUCCESS;
+}
+
+TEE_Result k3_lcs_assert_boot_allowed(bool chip_id_burned, int root_state)
+{
+	static bool warned_insecure = false;
+	static bool warned_zero_root = false;
+	static bool warned_dm_unlocked = false;
+	enum k3_lcs lcs = K3_LCS_UNKNOWN;
+	uint16_t lock_mask = 0;
+	bool secure_boot_fused = false;
+	TEE_Result res = TEE_SUCCESS;
+
+	res = k3_collect_facts(&lcs, &secure_boot_fused, &lock_mask);
+	if (res)
+		return res;
 
 	switch (lcs) {
 	case K3_LCS_CM:
@@ -143,17 +214,24 @@ TEE_Result k3_lcs_assert_boot_allowed(bool chip_id_burned, int root_state)
 			EMSG("LCS: WARNING (insecure) - DM with a zero ladder "
 			     "root, subkeys are reproducible");
 		}
+		if ((lock_mask & K3_SP_LOCK_ROOTS) != K3_SP_LOCK_ROOTS &&
+		    !warned_dm_unlocked) {
+			warned_dm_unlocked = true;
+			EMSG("LCS: WARNING (insecure) - DM with unlocked "
+			     "HUK/SSK/ROTPKH banks (lock_mask=0x%04x)",
+			     (unsigned int)lock_mask);
+		}
 		return TEE_SUCCESS;
 	case K3_LCS_SP:
 		if (!chip_id_burned || root_state != TE200_HUK_BURNED ||
-		    !k3_secure_boot_fused()) {
+		    !secure_boot_fused) {
 			EMSG("LCS: SP requires chip ID, HUK and secure boot "
 			     "burned, refusing to boot (chip_id=%d "
 			     "root_state=%d)",
 			     chip_id_burned, root_state);
 			return TEE_ERROR_SECURITY;
 		}
-		return TEE_SUCCESS;
+		return k3_sp_lock_check(lock_mask);
 	case K3_LCS_RMA:
 		EMSG("LCS: WARNING (insecure) - RMA stage, subkeys "
 		     "are not production-bound");

@@ -14,9 +14,9 @@
 #include <k3_ccu.h>
 #include <k3_lcs.h>
 #include <k3_sec_eng.h>
-#include "../../../drivers/crypto/te200/ce_lite/inc/ce_lite_cipher.h"
-#include "../../../drivers/crypto/te200/te200.h"
-#include "../../../drivers/crypto/te200/te200_sca_root.h"
+#include "../../../../drivers/crypto/te200/ce_lite/inc/ce_lite_cipher.h"
+#include "../../../../drivers/crypto/te200/te200.h"
+#include "../../../../drivers/crypto/te200/te200_sca_root.h"
 #include "k3_te200.h"
 
 static TEE_Result k3_te200_set_dma_high(enum te200_dma_direction dir,

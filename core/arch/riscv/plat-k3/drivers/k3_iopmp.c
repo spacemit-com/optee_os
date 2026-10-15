@@ -11,7 +11,7 @@
 #include <k3_ccu.h>
 
 #include <k3_iopmp_policy.h>
-#include "platform_config.h"
+#include <platform_config.h>
 
 #define K3_IOPMP_REGION_BASE	0xf0800000
 #define K3_IOPMP_REGION_SIZE	0x90000

@@ -19,7 +19,7 @@
 #include <util.h>
 
 #include <k3_iopmp_policy.h>
-#include "platform_config.h"
+#include <platform_config.h>
 
 struct k3_iopmp_policy_entry {
 	uint32_t index;

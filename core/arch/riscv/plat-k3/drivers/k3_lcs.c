@@ -24,7 +24,7 @@
 
 #include "k3_efuse.h"
 #include "k3_lcs.h"
-#include "../../../drivers/crypto/te200/te200.h"
+#include "../../../../drivers/crypto/te200/te200.h"
 
 #define K3_LCS_BANK		6U
 #define K3_LCS_WORD_OFFSET	4U

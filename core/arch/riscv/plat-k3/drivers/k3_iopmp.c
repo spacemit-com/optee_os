@@ -13,10 +13,6 @@
 #include <k3_iopmp_policy.h>
 #include <platform_config.h>
 
-#define K3_IOPMP_REGION_BASE	0xf0800000
-#define K3_IOPMP_REGION_SIZE	0x90000
-#define K3_IOPMP_INSTANCE_SIZE	0x10000
-
 struct k3_iopmp_instance {
 	enum k3_iopmp_id id;
 	paddr_t base;
@@ -40,8 +36,6 @@ static struct k3_iopmp_instance k3_iopmps[] = {
 static_assert(ARRAY_SIZE(k3_iopmps) == K3_IOPMP_COUNT);
 static_assert(K3_IOPMP_COUNT == 9);
 
-register_phys_mem(MEM_AREA_IO_SEC, K3_IOPMP_REGION_BASE,
-		  K3_IOPMP_REGION_SIZE);
 static vaddr_t k3_iopmp_base(paddr_t pa)
 {
 	struct io_pa_va base = { .pa = pa };

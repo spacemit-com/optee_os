@@ -53,9 +53,10 @@
 #define K3_RNG_DMA_TIMEOUT_US		U(100000)
 #define K3_RNG_WORD_RETRIES		10000
 
-/* OP-TEE's static MMIO mappings must be aligned to SMALL_PAGE_SIZE. */
-register_phys_mem(MEM_AREA_IO_SEC, K3_TRNG_MAP_BASE, K3_TRNG_MAP_SIZE);
-
+/*
+ * PRNG needs its MMIO window registered in main.c (K3_TRNG_MAP_BASE); the
+ * mapping must be aligned to SMALL_PAGE_SIZE.
+ */
 static vaddr_t trng_base;
 static bool prng_initialized;
 static bool last_word_valid;

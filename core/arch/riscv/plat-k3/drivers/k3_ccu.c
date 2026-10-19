@@ -34,8 +34,6 @@
 /* DCIU DMA system reset/clock controls. */
 #define DCIU_CTRL_ENABLE		BIT(0)
 
-register_phys_mem(MEM_AREA_IO_SEC, K3_DCIU_BASE, K3_DCIU_MAP_SIZE);
-
 static const struct k3_ccu_update sec_uart1_updates[] = {
 	{ .reg = APBC_UART1_CLK_RST,
 	  .val = APBC_APBCLK_EN | APBC_FNCLK_EN | APBC_FNCLKSEL_SUART1,

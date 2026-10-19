@@ -552,13 +552,11 @@ static const struct k3_iopmp_policy_set k3_iopmp_platform_policy = {
 #undef K3_MD
 #undef K3_MD_RANGE
 
-register_phys_mem(MEM_AREA_IO_SEC, K3_SEC_CIU_BASE, K3_SEC_CIU_SIZE);
-
 static vaddr_t k3_sec_ciu_base(void)
 {
-	struct io_pa_va base = { .pa = K3_SEC_CIU_BASE };
+	struct io_pa_va base = { .pa = SEC_CIU_BASE };
 
-	return io_pa_or_va(&base, K3_SEC_CIU_SIZE);
+	return io_pa_or_va(&base, SEC_CIU_SIZE);
 }
 
 static TEE_Result set_sec_ciu_field(const struct k3_iopmp_sec_ciu_field *field)

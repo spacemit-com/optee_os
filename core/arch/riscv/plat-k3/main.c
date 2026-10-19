@@ -78,6 +78,17 @@ static TEE_Result k3_init_runtime_trace_level(void)
 }
 preinit_early(k3_init_runtime_trace_level);
 
+/*
+ * Static IO mappings. One place, deliberately.
+ *
+ * The registry has a compile-time cap (CFG_MMAP_REGIONS) and the entries are
+ * collected at file scope, so a driver registering its own window couples that
+ * driver's presence to the mapping budget with no visible link. Each window
+ * therefore lives here, next to the config symbol that compiles it in.
+ *
+ * Overlapping ranges of the same type are coalesced; the same physical window
+ * may legitimately appear as both SEC and NSEC.
+ */
 register_phys_mem(MEM_AREA_IO_SEC, APB2CLOCK_BASE, APB2CLOCK_SIZE);
 register_phys_mem(MEM_AREA_IO_NSEC, APBCLOCK_BASE, APBCLOCK_SIZE);
 register_phys_mem(MEM_AREA_IO_SEC, SEC_CIU_BASE, SEC_CIU_SIZE);
@@ -88,9 +99,30 @@ register_phys_mem(MEM_AREA_IO_SEC, PMUAP_BASE, PMUAP_SIZE);
 #ifdef CFG_K3_EFUSE
 register_phys_mem(MEM_AREA_IO_SEC, K3_EFUSE_MMIO_BASE, K3_EFUSE_MMIO_SIZE);
 #endif
-
+#ifdef CFG_K3_IOPMP
+/*
+ * DCIU is the DMA clock/reset block; the HSDMA IOPMP checker is only usable
+ * once it is running, which is why k3_ccu_enable(K3_CLK_HSDMA) writes there.
+ * Registered unconditionally because ccu may program it for HSDMA.
+ */
+register_phys_mem(MEM_AREA_IO_SEC, K3_DCIU_BASE, K3_DCIU_MAP_SIZE);
+register_phys_mem(MEM_AREA_IO_SEC, K3_IOPMP_REGION_BASE, K3_IOPMP_REGION_SIZE);
+#endif
+#ifdef CFG_K3_PRNG
+register_phys_mem(MEM_AREA_IO_SEC, K3_TRNG_MAP_BASE, K3_TRNG_MAP_SIZE);
+#endif
+/*
+ * 16550/pinctrl windows are compiled out: CFG_16550_UART is forced off in
+ * conf.mk, so the console runs over SBI and nothing touches MFPR or the IO
+ * power domain.
+ *
+ * IOPWRDOM is deliberately absent: its base (0xd401e800) is not 4K-aligned and
+ * it sits inside the MFPR page, so registering it here makes add_phys_mem()
+ * merge the two into a 0x1800-sized IO_NSEC region and assign_mem_granularity()
+ * panics on pa|size. It is reached through io_pa_or_va() at runtime instead.
+ */
 #ifdef CFG_16550_UART
-register_phys_mem(MEM_AREA_IO_SEC, CONSOLE_UART_BASE, UART_SIZE);
+register_phys_mem(MEM_AREA_IO_SEC, SEC_UART1_BASE, UART_SIZE);
 register_phys_mem(MEM_AREA_IO_NSEC, MFPR_BASE, MFPR_SIZE);
 #endif
 #ifdef CFG_MMP_RTC
@@ -99,6 +131,12 @@ register_phys_mem(MEM_AREA_IO_SEC, SEC_RTC_BASE, SEC_RTC_SIZE);
 
 static TEE_Result k3_cru_init(void)
 {
+	/*
+	 * Platform-level clocks only. Console clocks (SEC_UART1/AIB/GPIO) are
+	 * owned by plat_console_init(), which runs earlier and must not depend
+	 * on this initcall; listing them here as well would just make the owner
+	 * ambiguous.
+	 */
 	static const enum k3_clk_id init_clks[] = {
 #ifdef CFG_MMP_RTC
 		K3_CLK_SEC_RTC,
@@ -120,6 +158,7 @@ static TEE_Result k3_cru_init(void)
 	return TEE_SUCCESS;
 }
 
+/* Peripheral bring-up that must happen once, or not at all. */
 static TEE_Result k3_peripherals_init(void)
 {
 	TEE_Result res = k3_cru_init();

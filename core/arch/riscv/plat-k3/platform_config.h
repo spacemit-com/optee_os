@@ -81,7 +81,16 @@
 #define SEC_CIU_BASE		0xf0580000
 #define SEC_CIU_SIZE		0x1000
 
-/* PMUMAIN / PMUAP: clock, reset and power domains */
+/*
+ * PMUMAIN / PMUAP: clock, reset and power domains.
+ *
+ * Registered unconditionally: a registration only records a window in the MMU
+ * table, it does not touch the hardware, and neither window falls outside the
+ * CFG_MMAP_REGIONS budget. Gating them on a config is what made the mapping
+ * disagree with its readers -- each one used a slightly different condition.
+ * Whether this platform programmes the TE200 clock is decided in one place,
+ * k3_ccu.c's resource table, and callers see it as TEE_ERROR_NOT_SUPPORTED.
+ */
 #define PMUMAIN_BASE		0xd4050000
 #define PMUMAIN_SIZE		0x3000
 #define PMUAP_BASE		0xd4282000

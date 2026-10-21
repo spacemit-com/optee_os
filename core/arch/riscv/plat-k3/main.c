@@ -97,10 +97,13 @@ preinit_early(k3_init_runtime_trace_level);
 register_phys_mem(MEM_AREA_IO_SEC, APB2CLOCK_BASE, APB2CLOCK_SIZE);
 register_phys_mem(MEM_AREA_IO_NSEC, APBCLOCK_BASE, APBCLOCK_SIZE);
 register_phys_mem(MEM_AREA_IO_SEC, SEC_CIU_BASE, SEC_CIU_SIZE);
-#if defined(CFG_TE200_CRYPTO_DRIVER) && defined(CFG_TE200_PLATFORM_ENABLE_CLOCKS)
+/*
+ * Clock/reset windows. Registering one only records it in the MMU table, so
+ * they are unconditional: a config-gated registration is exactly what let the
+ * mapping and its readers drift apart.
+ */
 register_phys_mem(MEM_AREA_IO_SEC, PMUMAIN_BASE, PMUMAIN_SIZE);
 register_phys_mem(MEM_AREA_IO_SEC, PMUAP_BASE, PMUAP_SIZE);
-#endif
 #ifdef CFG_K3_EFUSE
 register_phys_mem(MEM_AREA_IO_SEC, K3_EFUSE_MMIO_BASE, K3_EFUSE_MMIO_SIZE);
 #endif
@@ -146,9 +149,7 @@ static TEE_Result k3_cru_init(void)
 #ifdef CFG_MMP_RTC
 		K3_CLK_SEC_RTC,
 #endif
-#if defined(CFG_TE200_CRYPTO_DRIVER) && defined(CFG_TE200_PLATFORM_ENABLE_CLOCKS)
 		K3_CLK_TE200,
-#endif
 		K3_CLK_COUNT,
 	};
 	TEE_Result res = TEE_SUCCESS;
@@ -156,6 +157,9 @@ static TEE_Result k3_cru_init(void)
 
 	for (n = 0; init_clks[n] != K3_CLK_COUNT; n++) {
 		res = k3_ccu_enable(init_clks[n]);
+		/* Nothing to do for a clock this build does not programme. */
+		if (res == TEE_ERROR_NOT_SUPPORTED)
+			continue;
 		if (res)
 			return res;
 	}

@@ -121,9 +121,13 @@ static TEE_Result k3_prng_hw_init(void)
 	if (!trng_base)
 		return TEE_ERROR_BAD_PARAMETERS;
 
-	/* WTM RNG and TE200 use the same PMUMAIN/PMUAP clock path. */
+	/*
+	 * WTM RNG and TE200 share this clock path. If the build does not own
+	 * the TE200 clock, k3_ccu_ensure() reports NOT_SUPPORTED and the RNG
+	 * keeps working with whatever the other world set up.
+	 */
 	res = k3_ccu_enable(K3_CLK_TE200);
-	if (res)
+	if (res && res != TEE_ERROR_NOT_SUPPORTED)
 		return res;
 
 	/* The supplied driver selects its PRNG path by clearing these bits. */
@@ -378,10 +382,10 @@ static TEE_Result k3_prng_check_dma_output(const void *buf, size_t len)
 TEE_Result hw_get_random_bytes(void *buf, size_t len)
 {
 	uint8_t *out = buf;
-	bool clock_reopened = false;
 	uint32_t word = 0;
 	size_t copy = 0;
 	TEE_Result res = TEE_SUCCESS;
+	bool clock_reopened = false;
 
 	if (!buf && len)
 		return TEE_ERROR_BAD_PARAMETERS;
@@ -396,8 +400,15 @@ TEE_Result hw_get_random_bytes(void *buf, size_t len)
 	 *
 	 * Reopening the clock can also lose peripheral state, so force a full
 	 * PRNG reinitialization and discard the continuous-test history.
+	 *
+	 * NOT_SUPPORTED means the clock belongs to the other world: there is
+	 * nothing to reopen and the RNG proceeds as it is.
 	 */
 	res = k3_ccu_ensure(K3_CLK_TE200, &clock_reopened);
+	if (res == TEE_ERROR_NOT_SUPPORTED) {
+		res = TEE_SUCCESS;
+		clock_reopened = false;
+	}
 	if (!res && clock_reopened) {
 		IMSG("K3 PRNG: TE200 clock was disabled, restored and reinitializing");
 		prng_initialized = false;

@@ -69,7 +69,13 @@ static vaddr_t efuse_base(void)
  */
 static TEE_Result efuse_clock_on(void)
 {
-	return k3_ccu_ensure(K3_CLK_TE200, NULL);
+	TEE_Result res = k3_ccu_ensure(K3_CLK_TE200, NULL);
+
+	/* The clock is not ours to programme; whoever owns it has run. */
+	if (res == TEE_ERROR_NOT_SUPPORTED)
+		return TEE_SUCCESS;
+
+	return res;
 }
 
 static TEE_Result efuse_reload(vaddr_t va)

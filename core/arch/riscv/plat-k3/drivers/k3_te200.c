@@ -37,14 +37,19 @@ TEE_Result te200_plat_ensure_clocks(bool *reopened)
 	bool changed = false;
 	TEE_Result res = TEE_SUCCESS;
 
-	/*
-	 * Temporary runtime workaround: keep the secure engine clock available
-	 * when REE drops it so TE200 MMIO does not stall.
-	 */
 	if (reopened)
 		*reopened = false;
 
+	/*
+	 * Temporary runtime workaround: keep the secure engine clock available
+	 * when REE drops it so TE200 MMIO does not stall.
+	 *
+	 * NOT_SUPPORTED means this build does not programme the clock: nothing
+	 * to reopen, and the engine is used as whoever set it up left it.
+	 */
 	res = k3_ccu_ensure(K3_CLK_TE200, &changed);
+	if (res == TEE_ERROR_NOT_SUPPORTED)
+		return TEE_SUCCESS;
 	if (res)
 		return res;
 	if (reopened)

@@ -58,6 +58,13 @@ static const struct k3_ccu_update gpio_updates[] = {
 	  .mask = APBC_APBCLK_EN | APBC_FNCLK_EN | APBC_RST_EN },
 };
 
+/*
+ * CFG_TE200_PLATFORM_ENABLE_CLOCKS says whether this platform programmes the
+ * TE200 clock. Compiling the table out instead of repeating the condition at
+ * each caller keeps the decision here: with no entry k3_ccu_ensure() returns
+ * TEE_ERROR_NOT_SUPPORTED, which callers read as "the clock is not ours".
+ */
+#ifdef CFG_TE200_PLATFORM_ENABLE_CLOCKS
 static const struct k3_ccu_update te200_updates[] = {
 	{ .reg = PMUMAIN_ACGR, .val = BIT(5), .mask = BIT(5) },
 	/*
@@ -70,6 +77,7 @@ static const struct k3_ccu_update te200_updates[] = {
 	{ .reg = PMU_AES_CLK_RES_CTRL, .val = 0x1cff003f,
 	  .mask = GENMASK_32(31, 0) },
 };
+#endif
 
 /*
  * HSDMA must be running before its IOPMP checker is initialized/enabled.
@@ -126,10 +134,12 @@ static const struct k3_ccu_resource k3_ccu_resources[K3_CLK_COUNT] = {
 		.updates = gpio_updates,
 		.num_updates = ARRAY_SIZE(gpio_updates),
 	},
+#ifdef CFG_TE200_PLATFORM_ENABLE_CLOCKS
 	[K3_CLK_TE200] = {
 		.updates = te200_updates,
 		.num_updates = ARRAY_SIZE(te200_updates),
 	},
+#endif
 	[K3_CLK_HSDMA] = {
 		.updates = hsdma_updates,
 		.num_updates = ARRAY_SIZE(hsdma_updates),

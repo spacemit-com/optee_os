@@ -228,6 +228,13 @@ out:
 	return res;
 }
 
+/*
+ * Bring the engine up and register the algorithm backends.
+ *
+ * Written to be called more than once: the cached hardware view is dropped on
+ * entry so a resumed platform re-programs the engine, while the registrations
+ * below stay guarded by te200_registered and are skipped on the repeat.
+ */
 TEE_Result te200_probe(void)
 {
 	TEE_Result res = TEE_SUCCESS;
@@ -237,6 +244,10 @@ TEE_Result te200_probe(void)
 		EMSG("TE200 DMA window validation failed: 0x%08x", res);
 		return res;
 	}
+
+	mutex_lock(&te200_state_mu);
+	te200_initialized = false;
+	mutex_unlock(&te200_state_mu);
 
 	res = te200_init_once();
 	if (res) {
@@ -293,7 +304,6 @@ TEE_Result te200_probe(void)
 	te200_registered = true;
 	return res;
 }
-driver_init_late(te200_probe);
 
 TEE_Result te200_va2pa_contig(const void *va, size_t len, paddr_t *pa)
 {

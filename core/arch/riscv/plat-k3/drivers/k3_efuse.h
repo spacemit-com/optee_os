@@ -66,4 +66,11 @@ TEE_Result k3_efuse_read_chip_id(uint8_t chip_id[K3_EFUSE_CHIP_ID_BYTES]);
  */
 TEE_Result k3_efuse_read_lock_bits(uint16_t *mask);
 
+/*
+ * Load every fuse bank into the cache. Safe to call more than once: the cache
+ * is dropped first, so a resumed platform re-reads the fuses rather than
+ * trusting content the reset may have invalidated.
+ */
+TEE_Result k3_efuse_init(void);
+
 #endif /* K3_EFUSE_H */

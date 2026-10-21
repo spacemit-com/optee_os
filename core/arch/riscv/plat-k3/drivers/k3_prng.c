@@ -6,6 +6,7 @@
 #include <kernel/delay.h>
 #include <kernel/mutex.h>
 #include <k3_ccu.h>
+#include <k3_prng.h>
 #include <k3_sec_eng.h>
 #include <mm/core_memprot.h>
 #include <mm/core_mmu.h>
@@ -456,16 +457,23 @@ TEE_Result hw_get_random_bytes(void *buf, size_t len)
 	return res;
 }
 
-static TEE_Result k3_prng_init(void)
+TEE_Result k3_prng_init(void)
 {
 	TEE_Result res;
 
 	mutex_lock(&prng_lock);
-	res = prng_initialized ? TEE_SUCCESS : k3_prng_hw_init();
+	/*
+	 * Reset before programming so this is safe to call again: a resumed
+	 * platform has lost the PRNG state even though the flags below still
+	 * say otherwise.  last_word_valid must go too -- a stale baseline
+	 * would make the first word after reinit look like a repeat.
+	 */
+	prng_initialized = false;
+	last_word_valid = false;
+	res = k3_prng_hw_init();
 	if (!res)
 		IMSG("K3 PRNG enabled");
 	mutex_unlock(&prng_lock);
 
 	return res;
 }
-driver_init(k3_prng_init);

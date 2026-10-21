@@ -215,3 +215,24 @@ TEE_Result k3_efuse_read_lock_bits(uint16_t *mask)
 
 	return TEE_SUCCESS;
 }
+
+/*
+ * Drop the cached fuse contents so the next read reloads them.
+ *
+ * The fuses themselves survive a reset, but the GEU reload state does not, so
+ * a cache filled before a suspend may no longer describe what the hardware
+ * returns. Loading stays lazy: efuse_load_all() pays a 200 ms settle plus up
+ * to 3 s of ready polling, and doing that here would move that cost into the
+ * boot path for no gain.
+ *
+ * On a cold boot cache_valid is already false, so this costs nothing.
+ */
+TEE_Result k3_efuse_init(void)
+{
+	mutex_lock(&efuse_mu);
+	cache_valid = false;
+	memzero_explicit(bank_cache, sizeof(bank_cache));
+	mutex_unlock(&efuse_mu);
+
+	return TEE_SUCCESS;
+}

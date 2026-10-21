@@ -10,6 +10,7 @@
 #include <util.h>
 #include <k3_ccu.h>
 
+#include <k3_iopmp.h>
 #include <k3_iopmp_policy.h>
 #include <platform_config.h>
 
@@ -91,7 +92,22 @@ static TEE_Result enable_instance(struct k3_iopmp_instance *instance)
 	return TEE_SUCCESS;
 }
 
-static TEE_Result k3_iopmp_init(void)
+/*
+ * Program every checker and apply its policy.
+ *
+ * Calling it a second time requires the checkers to have been reset first.
+ * HWCFG0.enable is W1SS, so software cannot clear it, and
+ * spacemit_iopmp_init() refuses a block that is still enabled -- this would
+ * panic, not re-enter. A suspend that resets the peripherals provides the
+ * condition; a partial reset that leaves a checker running does not.
+ *
+ * Clearing policy_status is what makes the repeat meaningful once the
+ * hardware is back in its reset state; it is not what makes it safe.
+ *
+ * Panics if a checker cannot be programmed. A silently empty policy is a
+ * fail-open memory isolation hole, which is worse than not running at all.
+ */
+TEE_Result k3_iopmp_init(void)
 {
 	const size_t instance_count = ARRAY_SIZE(k3_iopmps);
 	size_t enabled_count = 0;
@@ -124,4 +140,3 @@ static TEE_Result k3_iopmp_init(void)
 
 	return TEE_SUCCESS;
 }
-driver_init(k3_iopmp_init);

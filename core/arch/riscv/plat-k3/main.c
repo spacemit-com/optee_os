@@ -15,11 +15,16 @@
 #include <kernel/boot.h>
 #include <kernel/panic.h>
 #include <k3_ccu.h>
+#include <k3_efuse.h>
+#include <k3_iopmp.h>
 #include <k3_lcs.h>
+#include <k3_prng.h>
 #include <trace.h>
 #ifdef CFG_RPMB_FS
 #include <stdbool.h>
 #include <tee/tee_fs.h>
+#endif
+#ifdef CFG_TE200_CRYPTO_DRIVER
 #include "../../../drivers/crypto/te200/te200.h"
 #endif
 #include <util.h>
@@ -158,20 +163,130 @@ static TEE_Result k3_cru_init(void)
 	return TEE_SUCCESS;
 }
 
-/* Peripheral bring-up that must happen once, or not at all. */
-static TEE_Result k3_peripherals_init(void)
+/*
+ * Program the IOPMP checkers before any DMA-capable engine can run.
+ *
+ * This cannot live in k3_peripherals_init(). The first engine access happens
+ * in the service layer: tee_fs_init_key_manager() (service_init_late) derives
+ * the SSK, huk_subkey_derive() calls te200_init_once(), and the engine is up
+ * from there. Service initcalls run before driver initcalls, so a
+ * driver-level IOPMP would always come second, leaving the engine driving DMA
+ * with an empty policy -- the fail-open hole k3_iopmp.c warns about.
+ *
+ * service_init (level 2) is the earliest point that may touch MMIO: it runs
+ * inside call_initcalls(), after core_init_mmu_map(), and a level before
+ * tee_fs_init_key_manager(). The clocks have to come with it, because every
+ * checker access would otherwise stall rather than fail.
+ *
+ * The layer matches what other platforms do with their bus firewall: both
+ * plat-vexpress and plat-telechips register their TZC-400 at service_init.
+ */
+static TEE_Result k3_secure_init(void)
 {
 	TEE_Result res = k3_cru_init();
 
 	if (res)
 		return res;
 
-#ifdef CFG_MMP_RTC
-	mmp_rtc_init(SEC_RTC_BASE);
+#ifdef CFG_K3_IOPMP
+	/* k3_iopmp_init() panics internally if a checker cannot be written. */
+	res = k3_iopmp_init();
+	if (res)
+		panic("K3: IOPMP init failed");
 #endif
+
 	return TEE_SUCCESS;
 }
+service_init(k3_secure_init);
+
+/*
+ * Bring the platform peripherals up. Written to be called more than once:
+ * after a resume every peripheral has lost its state, and each step below
+ * either re-programs unconditionally or drops the cached view first.
+ *
+ * IOPMP is not here -- see k3_secure_init(), which has to run earlier. The
+ * clocks are re-asserted anyway because a resume loses them, and the CCU
+ * helper is idempotent.
+ *
+ * A failing optional driver must not take the platform down with it: these
+ * steps all run and the first error is returned at the end. do_init_calls()
+ * only logs that result instead of aborting, so returning early would
+ * silently skip the remainder.
+ */
+static TEE_Result k3_peripherals_init(void)
+{
+	TEE_Result first_err = TEE_SUCCESS;
+	TEE_Result res = TEE_SUCCESS;
+
+	res = k3_cru_init();
+	if (res)
+		return res;
+
+#ifdef CFG_MMP_RTC
+	/*
+	 * Register the RTC once. mmp_rtc_init() is guarded by its own base.pa
+	 * field (0 until set, and never cleared), so repeating this is a no-op
+	 * -- which is required, because rtc_register() asserts on a second call
+	 * and the RTC keeps running across suspend anyway.
+	 */
+	mmp_rtc_init(SEC_RTC_BASE);
+#endif
+
+#ifdef CFG_K3_EFUSE
+	res = k3_efuse_init();
+	if (res) {
+		EMSG("K3: eFuse init failed: 0x%08" PRIx32, res);
+		if (!first_err)
+			first_err = res;
+	}
+#endif
+
+#ifdef CFG_TE200_CRYPTO_DRIVER
+	res = te200_probe();
+	if (res) {
+		EMSG("K3: TE200 init failed: 0x%08" PRIx32, res);
+		if (!first_err)
+			first_err = res;
+	}
+#endif
+
+#ifdef CFG_K3_PRNG
+	res = k3_prng_init();
+	if (res) {
+		EMSG("K3: PRNG init failed: 0x%08" PRIx32, res);
+		if (!first_err)
+			first_err = res;
+	}
+#endif
+
+	return first_err;
+}
 driver_init(k3_peripherals_init);
+
+/*
+ * A resume path needs no teardown and no new code: the hardware discarded its
+ * state, so another pass of the bring-up is the whole restore. This holds
+ * only for a suspend that resets the peripherals -- see k3_iopmp_init(),
+ * whose checkers cannot be recovered by software once left enabled.
+ *
+ * IOPMP is repeated explicitly because it moved out of k3_peripherals_init()
+ * into the earlier service-layer entry -- a resumed platform has lost the
+ * checkers just as it lost everything else, and leaving them empty is the
+ * fail-open case. Order still matters: clocks, checkers, then the engines.
+ *
+ * It is not exported until something actually calls it -- add the prototype
+ * and the caller together when the RISC-V resume entry lands.
+ */
+static TEE_Result k3_platform_reinit(void);
+__maybe_unused static TEE_Result k3_platform_reinit(void)
+{
+	TEE_Result res = k3_secure_init();
+
+	if (res)
+		return res;
+
+	return k3_peripherals_init();
+}
 
 
 #ifdef CFG_16550_UART

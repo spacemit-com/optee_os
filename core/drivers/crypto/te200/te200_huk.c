@@ -629,7 +629,7 @@ static TEE_Result te200_huk_selftest_init(void)
 }
 
 /*
- * Runs after te200_probe() (same initcall level, earlier link order); the
- * self-test initializes the engine itself, so the order is not load-bearing.
+ * The self-test initializes the engine itself, so its position relative to
+ * te200_probe() is not load-bearing.
  */
 driver_init_late(te200_huk_selftest_init);

@@ -95,6 +95,15 @@ CFG_TEE_CORE_DEBUG ?= n
 # Read-only GEU/eFuse access, for the boot-gate chip ID.
 CFG_K3_EFUSE ?= y
 
+# SP-only authenticated AP JTAG PTA support. The user TA is built and
+# installed from humbird/package/optee-examples.
+CFG_K3_DEBUG_AUTH ?= y
+ifeq ($(CFG_K3_DEBUG_AUTH),y)
+$(call force,CFG_K3_EFUSE,y)
+$(call force,CFG_K3_PRNG,y)
+$(call force,CFG_WITH_SOFTWARE_PRNG,n)
+endif
+
 # Derive every HUK subkey (secure storage, RPMB, die ID, TA encryption) inside
 # the TE200 engine, keyed by the eFuse bank1 HUK through the SCA key ladder, so
 # the HUK never enters software. Requires SCA, not the cipher backend.

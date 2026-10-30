@@ -40,6 +40,54 @@
  */
 static const struct te200_ladder_root *root;
 
+/*
+ * Commit the ladder's root source, leaving the key material alone.
+ *
+ * The engine refuses a SEC/ROOT class key until its root source has been
+ * committed, and this register window is where that commitment lives on a
+ * part that emulates its OTP. It is a property of using the ladder, not of any
+ * one platform: the driver is the only thing that issues ladder transactions,
+ * so it is the driver that has to make the source usable first.
+ *
+ * Sealing without writing the key window is the point. What the engine then
+ * unwraps with is whatever the previous stage left there, so the root stays
+ * the device's own secret rather than a value this driver invented.
+ *
+ * Called from sca_root_resolve(), i.e. when the ladder is first used. LOCK_EN
+ * cannot be cleared in software, so one write per boot is all it can take; the
+ * flag below keeps it to one without reading the register back on every call.
+ *
+ * Unsealed, the first SCA INIT is rejected and the caller sees a key failure
+ * (interrupt status 0x6) instead of a missing seal -- which is why this runs
+ * before the first transaction rather than lazily on the first error.
+ */
+static bool seal_done;
+
+static void sca_root_seal(void)
+{
+	uint32_t ctl;
+
+	if (seal_done)
+		return;
+
+	ctl = IO_READ32(TE200_TOP_CTL_CLOCK_CTL);
+
+	/*
+	 * The window keeps its contents and its seal only while the block is
+	 * clocked; a write without this is silently dropped.
+	 */
+	if (!(ctl & TE200_TOP_CLK_OTP_EN))
+		IO_WRITE32(TE200_TOP_CTL_CLOCK_CTL, ctl | TE200_TOP_CLK_OTP_EN);
+
+	ctl = IO_READ32(TE200_OTP_DUMMY_CFG);
+	IO_WRITE32(TE200_OTP_DUMMY_CFG, ctl | TE200_OTP_DUMMY_LOCK_EN);
+
+	DMSG("TE200: ladder root source sealed (cfg=0x%08" PRIx32 ")",
+	     IO_READ32(TE200_OTP_DUMMY_CFG));
+
+	seal_done = true;
+}
+
 static TEE_Result sca_root_resolve(void)
 {
 	const struct te200_ladder_root *plat = NULL;
@@ -55,6 +103,9 @@ static TEE_Result sca_root_resolve(void)
 		return TEE_ERROR_BAD_STATE;
 	if (plat->key_bits != 128 && plat->key_bits != 256)
 		return TEE_ERROR_BAD_STATE;
+
+	/* The ladder is about to be used, so its root source must be usable. */
+	sca_root_seal();
 
 	root = plat;
 

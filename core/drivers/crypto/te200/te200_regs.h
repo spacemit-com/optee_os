@@ -33,6 +33,17 @@
 #define TE200_TOP_CTL_RESET_CTL			(TE200_TOP_CTL_OFS + U(0x04))
 #define TE200_TOP_CTL_TOP_CFG			(TE200_TOP_CTL_OFS + U(0x08))
 
+/* Top-level block clocks. The OTP window is dead without its own. */
+#define TE200_TOP_CLK_OTP_EN			BIT(3)
+
+/*
+ * Emulated OTP window, used when the part reports otp_exist=0. LOCK_EN commits
+ * the ladder root source; the key words that follow it are written by whoever
+ * provisions the root, never by this driver.
+ */
+#define TE200_OTP_DUMMY_CFG			(TE200_OTP_CTL_OFS + U(0x28))
+#define TE200_OTP_DUMMY_LOCK_EN			BIT(4)
+
 #define TE200_TOP_STAT_VER			(TE200_TOP_STAT_OFS + U(0x00))
 #define TE200_TOP_STAT_CFG1			(TE200_TOP_STAT_OFS + U(0x04))
 #define TE200_TOP_STAT_CFG2			(TE200_TOP_STAT_OFS + U(0x08))

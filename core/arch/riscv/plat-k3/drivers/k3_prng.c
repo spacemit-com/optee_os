@@ -159,10 +159,8 @@ static TEE_Result k3_prng_ensure_initialized(void)
 		return k3_prng_hw_init();
 
 	ctrl = io_read32(trng_base + K3_PRNG_CTRL);
-	if (!(ctrl & RNG_EN)) {
-		IMSG("K3 PRNG lost enable state: ctrl=%#" PRIx32, ctrl);
+	if (!(ctrl & RNG_EN))
 		goto reinitialize;
-	}
 
 	if (ctrl & PRNG_VALID)
 		return TEE_SUCCESS;
@@ -170,8 +168,6 @@ static TEE_Result k3_prng_ensure_initialized(void)
 	res = k3_rng_poll_ctrl(PRNG_VALID, &ctrl);
 	if (!res)
 		return TEE_SUCCESS;
-
-	EMSG("K3 PRNG data-valid timeout: ctrl=%#" PRIx32, ctrl);
 
 reinitialize:
 	prng_initialized = false;
@@ -194,7 +190,7 @@ static TEE_Result k3_prng_read_word(uint32_t *word)
 		riscv_cpu_pause();
 	}
 
-	EMSG("K3 vendor RNG repeated one word %#" PRIx32, *word);
+	EMSG("K3 PRNG continuous test failed: repeated output");
 	return TEE_ERROR_SECURITY;
 }
 
@@ -234,7 +230,7 @@ static void k3_prng_dma_start(paddr_t dest, size_t size)
 	mb();
 }
 
-static TEE_Result k3_prng_dma_wait(paddr_t dest, size_t size)
+static TEE_Result k3_prng_dma_wait(size_t size)
 {
 	uint64_t deadline = timeout_init_us(K3_RNG_DMA_TIMEOUT_US);
 	uint32_t status = 0;
@@ -243,9 +239,8 @@ static TEE_Result k3_prng_dma_wait(paddr_t dest, size_t size)
 	while (!timeout_elapsed(deadline)) {
 		status = io_read32(trng_base + K3_RNG_INT_STATUS);
 		if (status & RNG_DMA_ABORT) {
-			EMSG("K3 PRNG DMA aborted: dest=%#" PRIxPA
-			     " size=%zu status=%#" PRIx32,
-			     dest, size, status);
+			EMSG("K3 PRNG DMA aborted: size=%zu status=%#" PRIx32,
+			     size, status);
 			return TEE_ERROR_GENERIC;
 		}
 		if (status & RNG_DMA_DONE)
@@ -258,22 +253,18 @@ static TEE_Result k3_prng_dma_wait(paddr_t dest, size_t size)
 			 * CHANACT reports whether the channel is still active. DONE is
 			 * read-clear and may already be gone when CHANEN is observed as 0.
 			 */
-			if (status & RNG_DMA_ABORT)
-				return TEE_ERROR_GENERIC;
 			if (!(squ_ctrl & RNG_DMA_CHAN_ACTIVE))
 				return TEE_SUCCESS;
 
-			EMSG("K3 PRNG DMA stopped without completion: dest=%#" PRIxPA
-			     " size=%zu status=%#" PRIx32 " squ_ctrl=%#" PRIx32,
-			     dest, size, status, squ_ctrl);
+			EMSG("K3 PRNG DMA stopped: size=%zu status=%#" PRIx32
+			     " squ_ctrl=%#" PRIx32, size, status, squ_ctrl);
 			return TEE_ERROR_GENERIC;
 		}
 		riscv_cpu_pause();
 	}
 
-	EMSG("K3 PRNG DMA timeout: dest=%#" PRIxPA " size=%zu status=%#" PRIx32
-	     " squ_ctrl=%#" PRIx32,
-	     dest, size, status, squ_ctrl);
+	EMSG("K3 PRNG DMA timeout: size=%zu status=%#" PRIx32
+	     " squ_ctrl=%#" PRIx32, size, status, squ_ctrl);
 	return TEE_ERROR_BUSY;
 }
 
@@ -296,7 +287,7 @@ static TEE_Result k3_prng_dma_fill(paddr_t dest, size_t size)
 		goto out_unlock;
 
 	k3_prng_dma_start(dest, size);
-	res = k3_prng_dma_wait(dest, size);
+	res = k3_prng_dma_wait(size);
 
 out_unlock:
 	mutex_unlock(&prng_dma_lock);
@@ -366,7 +357,7 @@ static TEE_Result k3_prng_check_dma_output(const void *buf, size_t len)
 
 		memcpy(&word, ptr, sizeof(word));
 		if (last_word_valid && word == last_word) {
-			EMSG("K3 vendor RNG repeated one DMA word %#" PRIx32, word);
+			EMSG("K3 PRNG continuous test failed: repeated DMA output");
 			return TEE_ERROR_SECURITY;
 		}
 
@@ -410,7 +401,6 @@ TEE_Result hw_get_random_bytes(void *buf, size_t len)
 		clock_reopened = false;
 	}
 	if (!res && clock_reopened) {
-		IMSG("K3 PRNG: TE200 clock was disabled, restored and reinitializing");
 		prng_initialized = false;
 		last_word_valid = false;
 	}
@@ -482,8 +472,6 @@ TEE_Result k3_prng_init(void)
 	prng_initialized = false;
 	last_word_valid = false;
 	res = k3_prng_hw_init();
-	if (!res)
-		IMSG("K3 PRNG enabled");
 	mutex_unlock(&prng_lock);
 
 	return res;
